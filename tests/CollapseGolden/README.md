@@ -57,6 +57,22 @@ Each runs a fixed number of render frames of 1/60 s on a manual clock, the chara
   begins on the sleeping rig (and wakes it); then the entry-conditioned knee power loss, a profile and the kneel-pitch,
   each 150 frames after the one before.
 
+Death guidance (`Ragdoll.PoseHold.cs`, scenarios in `GuidanceScenarios.cs`; golden files written with the guidance
+itself, 2026-11-22). Two more poses: kneeling (sitting back on the heels, torso upright) and lying on the left side.
+
+- `guidance-hold-legs-kneeling`, `guidance-hold-legs-side-lying`: joint tension on hips, knees and ankles and the
+  ground hold of the lower legs and feet that rest on the ground.
+- `guidance-hold-pose-kneeling`, `guidance-hold-pose-side-lying`: tension on legs and spine.
+- `guidance-slow-slump-kneeling`, `guidance-slow-slump-side-lying`: the whole body lets go in order.
+- `guidance-knee-buckle-standing`, `guidance-knee-buckle-side-lying`: the knee buckle profile begins the entry
+  conditioning and the knee power loss on a standing body and does nothing on a lying one.
+- `guidance-auto-standing`, `guidance-auto-kneeling`, `guidance-auto-side-lying`: Auto picks the knee buckle, hold the
+  legs, hold the legs.
+- `guidance-hold-grabbed`: a grab 60 frames in ends the hold at once; released 90 frames later.
+- `guidance-hold-landing`: held (hold the pose) and dropped from 0.9 m: the landing releases the follow-through
+  joints, which come back to their tension.
+- `guidance-hold-kicked`: an impulse on the pelvis fades the hold out within 0.3 s.
+
 ## Output
 
 One line per event, `\n` line ends, every float as the hex of its bits:

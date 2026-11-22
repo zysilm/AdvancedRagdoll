@@ -154,6 +154,7 @@ for bit. What the split left on the ragdoll itself is described at the end ([Sta
   | `MeshVolumes` | `SkeletonReader` | the bone definitions and the severed-limb selection a body surface is captured with |
   | `HairRig` | `MeshVolumes` | the cached body surface the hair rests on (`CachedSurfaceFor`) |
   | `RigBuilder` | `MeshVolumes`, `StructuralFit`, `JointModel`, `SoftTissue` | the shapes they make, the anatomical additions to a joint, the soft tissue's reset and leashes |
+  | `PoseHold` | `JointModel` | the joint motors as built and their tension |
 
   A component never makes a recorded API call itself: where its work needs one, it returns what is needed (an enum when
   there is more than one outcome) and the ragdoll's own method makes the recorded call between the component's steps.
@@ -371,9 +372,47 @@ A6-13 finished the split:
   configurations). `tests/ContactGolden` reads the watched state at its component path instead of through the ragdoll's
   forwarders; its output is unchanged.
 
+### Death guidance (after A6): the pose hold
+
+| Component | File | Owns |
+| --- | --- | --- |
+| `PoseHold` | `Ragdoll.PoseHold.cs` | the death guidance begun when physics starts: the held joints with their envelopes (ramp, hold, decay, residual), each joint's own clock and whether it slipped and let go, the ground-hold motors of the lower legs and feet that rest on the ground, the fade-out after a hit |
+
+`PoseHold` follows the rules above: it owns its state, is handed the `JointModel` (whose motors it scales through
+`SetMotorTensionChanged`; the joint model keeps each bone's tension so that a joint released by a recoil or a landing
+comes back to "built motor × tension", not to the built motor), adds and removes only its own constraints, and makes
+no recorded call. The ragdoll's own methods decide when it runs: `BeginConfiguredPoseHold` at the end of the physics
+start (it measures the start state, resolves Auto, starts the knee buckle through the existing recorded entry points
+when that is the profile, and writes the one log line `Ragdoll: guidance <setting> -> <profile> (start ...)`),
+`UpdatePoseHold` once a render frame before the step, `StopPoseHold` where a grab or a standing support takes the
+body over, `FadePoseHold` where the body is hit, kicked, shaken or stepped on.
+
+- **Setting**: `GuidedCollapseOptions.TensionProfile` (`RagdollTensionProfile`: None, HoldLegs, HoldPose, SlowSlump,
+  KneeBuckle, Auto), read once when physics starts. It is not written into a recording's settings when it is None, so
+  recordings made before it existed replay unchanged and read as None. With None nothing of this runs.
+- **Joint tension** is friction, not a spring: the joint's velocity motor (target 0) gets a higher torque budget and
+  softness 0, so the joint keeps the angle it has, yields above the budget and stays where it ends up
+  (`tests/JointTension`; with the built softness 0.01 the budget is never reached and nothing is held). The budget is
+  in units of the gravity torque of the chain the joint carries: everything distal to it (optionally the heavier side when
+  the distal chain stands on the ground and the rest of the body does not; off, because a crouching body then stays
+  standing like a statue).
+- **Ground hold** ("hold the legs" only): the lower legs and feet that rest on the ground at hand-off get a one-body
+  linear and a one-body angular velocity motor with target 0 and a capped force, the same friction against the
+  world. It comes in after the ramp (the first contacts push the animated pose out of the ground) and stays.
+- **Releases**: a joint that keeps slipping lets go by itself; the pelvis moving fast after the ramp (the held body
+  topples as one piece) lets every joint go; a hit, a kick, a shake or a walker fades everything within 0.3 s; a grab
+  or a standing support ends everything at once; a landing releases the follow-through joints as before, and they
+  come back to their tension. While a value is still changing the rig does not rest; a tension or ground hold that
+  has reached its final value no longer keeps it awake.
+- **Start state** (`RagdollStartState.Measure`, pure): hips, chest and head bone positions, the ground under the
+  skeleton root and the pelvis's velocity give Standing, Kneeling, Falling or Lying, with the thresholds of the
+  plugin's death-shot pose classes. Auto: Standing → knee buckle, Falling → slow slump, Kneeling and Lying → hold the
+  legs; a generated rig → hold the pose. The knee buckle profile begins only on a standing body.
+- The numbers are in `PoseHoldTuning` (statics, so the plugin's offline what-if tool can sweep them).
+
 ### State after A6
 
-The components (23) and what each owns are in the tables above; the shared state is in `SimulationContext`. What stays
+The components (24, with the pose hold) and what each owns are in the tables above; the shared state is in `SimulationContext`. What stays
 on `Ragdoll`, and why:
 
 - **The recorded layer** (`Ragdoll.Recording.cs` and the entry points in the other partial files, with the public

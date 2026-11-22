@@ -65,24 +65,32 @@ internal sealed class GuidedCollapseOptions
     /// <summary>Knee buckle on death (the knee power-loss pattern, fixed at <see cref="GuidedCollapseKneePowerLossSettings"/>'s defaults).</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>PROTOTYPE (death guidance P0): the joint-tension profile begun when physics starts
+    /// <summary>The death guidance profile begun when physics starts
     /// (Ragdoll.PoseHold.cs). Not written when it is the default, so a recording made without it holds the same text
     /// as before, and a recording without it reads as the default: the ragdoll as it was.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public RagdollTensionProfile TensionProfile { get; set; }
 }
 
-/// <summary>PROTOTYPE (death guidance P0): which joints hold their angles for a while after physics starts.</summary>
+/// <summary>Death guidance: what the body does when physics takes it over (Ragdoll.PoseHold.cs). Read once, when
+/// physics starts.</summary>
 internal enum RagdollTensionProfile
 {
     /// <summary>Nothing is held: the ragdoll as it was.</summary>
     None = 0,
-    /// <summary>"Hold the legs": hip, knee and ankle joints.</summary>
+    /// <summary>"Hold the legs": hip, knee and ankle joints keep their angles; lower legs and feet that rest on the
+    /// ground at hand-off are held in place.</summary>
     HoldLegs = 1,
     /// <summary>"Hold the pose": every joint but head and neck.</summary>
     HoldPose = 2,
     /// <summary>"Slow slump": the whole body, let go in order (arms and head, torso, legs).</summary>
     SlowSlump = 3,
+    /// <summary>"Knee buckle": the entry conditioning and the knee power loss, when the body stands at physics start;
+    /// nothing otherwise.</summary>
+    KneeBuckle = 4,
+    /// <summary>Chosen from the start state: standing still = knee buckle, falling = slow slump, upright with low
+    /// hips or lying = hold the legs; a generated (non-humanoid) rig = hold the pose.</summary>
+    Auto = 5,
 }
 
 /// <summary>How other characters' colliders are built (the same names and values as the plugin's saved setting).</summary>

@@ -23,6 +23,7 @@ public unsafe partial class Ragdoll
         var body = simulation.Bodies.GetBodyReference(handle.Value);
         body.Velocity.Linear += velocityDelta;
         body.Awake = true;
+        FadePoseHold(); // a kick ends the death guidance (nothing unless something is held)
         BeginBiomechanicalSettle();
     }
 
@@ -40,6 +41,7 @@ public unsafe partial class Ragdoll
         body.Velocity.Angular += angularVelocityDelta;
         body.Awake = true;
         RelaxJointForRecoil(boneName, RecoilRelaxDuration);
+        FadePoseHold(); // a kick ends the death guidance (nothing unless something is held)
         BeginBiomechanicalSettle();
     }
 
@@ -93,6 +95,7 @@ public unsafe partial class Ragdoll
             if (dSq <= bestDistSq) { bestDistSq = dSq; best = rb.BodyHandle; bestPos = pos; }
         }
         if (!best.HasValue) return false;
+        FadePoseHold(); // a kick ends the death guidance (nothing unless something is held)
 
         var horiz = new Vector3(bestPos.X - from.X, 0f, bestPos.Z - from.Z);
         var dir = horiz.LengthSquared() > 0.0001f ? Vector3.Normalize(horiz) : Vector3.UnitX;
@@ -147,7 +150,9 @@ public unsafe partial class Ragdoll
         if (simulation == null || strikeColliderAddress == nint.Zero) { strike.InvalidateBlade(); return; }
         if (!colliders.TryGetWeaponTransform(strikeColliderAddress, out var center, out var rot)) { strike.InvalidateBlade(); return; }
         if (rec != null) RecWeaponSample(center, rot);
+        var struckBefore = struckThisWindow.Count;
         strike.SweepWeapon(center, rot, dt, standing.Active);
+        if (struckThisWindow.Count > struckBefore) FadePoseHold(); // a hit ends the death guidance
     }
 
     private void CancelAttackStrikeCore() => strike.Cancel();
@@ -323,6 +328,7 @@ public unsafe partial class Ragdoll
         var body = simulation.Bodies.GetBodyReference(handle.Value);
         body.Velocity.Linear += impulse;
         body.Awake = true;
+        FadePoseHold(); // a kick ends the death guidance (nothing unless something is held)
         BeginBiomechanicalSettle();
     }
 }

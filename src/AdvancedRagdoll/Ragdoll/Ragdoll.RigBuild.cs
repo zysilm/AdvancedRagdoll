@@ -1687,7 +1687,7 @@ public unsafe partial class Ragdoll
                         Settings = new MotorSettings(joints.ResolveJointFriction(rb), motorDamping),
                     };
                     joints.RecordMotor(rb.Name,
-                        simulation.Solver.Add(rb.BodyHandle, parentHandle, motor), motor);
+                        simulation.Solver.Add(rb.BodyHandle, parentHandle, motor), motor, rb.BodyHandle, parentHandle);
                 }
             }
         }

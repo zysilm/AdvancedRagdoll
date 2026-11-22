@@ -1021,7 +1021,7 @@ public unsafe partial class Ragdoll
                 recoilRelaxers.RemoveAt(i);
                 // Restore the motor the joint was BUILT with, rather than re-inventing one. This used to put
                 // an unlimited force back — so any joint the recoil had freed came back welded.
-                // (PROTOTYPE, joint tension: the built motor times the bone's tension; without a tension entry
+                // (Joint tension: the built motor times the bone's tension; without a tension entry
                 // TensionedMotor returns the built motor itself.)
                 if (angularMotorByBone.TryGetValue(r.Bone, out var motor))
                     try { simulation.Solver.ApplyDescription(motor.Handle, TensionedMotor(r.Bone, motor.Original)); }
@@ -1032,7 +1032,7 @@ public unsafe partial class Ragdoll
             }
         }
 
-        // ---- PROTOTYPE (death guidance P0): joint tension. To be reworked into the joint model's "tension" in P1. ----
+        // ---- Joint tension (death guidance; used by the pose hold, Ragdoll.PoseHold.cs) ----
         //
         // A bone's tension scales the torque budget of its joint motor (and may replace its softness). The motor
         // stays what it is: a velocity motor with target 0, so with a higher budget the joint holds whatever angle
@@ -1040,16 +1040,29 @@ public unsafe partial class Ragdoll
         // was built with; nothing here runs unless a tension was set.
         private readonly Dictionary<string, (float Scale, float Softness)> motorTension = new();
 
-        /// <summary>PROTOTYPE. The child bones that have a joint motor.</summary>
+        // The two bodies of each joint motor (child, parent), for the pose hold.
+        private readonly Dictionary<string, (BodyHandle Child, BodyHandle Parent)> motorBodies = new();
+
+        /// <summary>A joint motor as built: its bodies and its torque budget. False when the bone has none.</summary>
+        internal bool TryGetMotorJoint(string boneName, out BodyHandle child, out BodyHandle parent, out float builtBudget)
+        {
+            child = default; parent = default; builtBudget = 0f;
+            if (!angularMotorByBone.TryGetValue(boneName, out var motor) || !motorBodies.TryGetValue(boneName, out var bodies)) return false;
+            child = bodies.Child; parent = bodies.Parent; builtBudget = motor.Original.Settings.MaximumForce;
+            return true;
+        }
+
+        /// <summary>The child bones that have a joint motor.</summary>
         internal IEnumerable<string> MotorBones => angularMotorByBone.Keys;
 
-        /// <summary>PROTOTYPE. The fraction of the limb's own gravity torque the bone's motor was built with.</summary>
+        /// <summary>The fraction of the limb's own gravity torque the bone's motor was built with.</summary>
         internal float BuildFrictionFraction(string boneName)
             => boneName == skeletonProfile.Landmarks.Neck || boneName == skeletonProfile.Landmarks.Head
                 ? HeadNeckJointFrictionFraction
                 : JointFrictionFraction;
 
-        private bool IsRelaxed(string boneName)
+        /// <summary>The joint is released right now (a recoil or a landing).</summary>
+        internal bool IsRelaxed(string boneName)
         {
             for (var i = 0; i < recoilRelaxers.Count; i++)
                 if (recoilRelaxers[i].Bone == boneName) return true;
@@ -1067,7 +1080,7 @@ public unsafe partial class Ragdoll
             };
         }
 
-        /// <summary>PROTOTYPE. Sets a bone's tension: its motor's torque budget becomes the built one times
+        /// <summary>Sets a bone's tension: its motor's torque budget becomes the built one times
         /// <paramref name="scale"/>, its softness <paramref name="softness"/> (negative = as built). A joint that is
         /// released right now (recoil, landing) keeps its release; it comes back with the tension. True when the tension
         /// is a new one.</summary>
@@ -1082,7 +1095,7 @@ public unsafe partial class Ragdoll
             return true;
         }
 
-        /// <summary>PROTOTYPE. Every bone back to the motor it was built with (a released joint at the end of its
+        /// <summary>Every bone back to the motor it was built with (a released joint at the end of its
         /// release).</summary>
         internal void ClearMotorTension()
         {
@@ -1114,8 +1127,11 @@ public unsafe partial class Ragdoll
             => swingLimitByBone[bone] = (handle, limit);
 
         /// <summary>A joint's motor as built, for the release after a recoil or a landing.</summary>
-        internal void RecordMotor(string bone, ConstraintHandle handle, AngularMotor motor)
-            => angularMotorByBone[bone] = (handle, motor);
+        internal void RecordMotor(string bone, ConstraintHandle handle, AngularMotor motor, BodyHandle child, BodyHandle parent)
+        {
+            angularMotorByBone[bone] = (handle, motor);
+            motorBodies[bone] = (child, parent);
+        }
 
         // a6-12
         /// <summary>Simulation teardown: the motors and swing limits as built and the running releases.</summary>
@@ -1124,7 +1140,8 @@ public unsafe partial class Ragdoll
             angularMotorByBone.Clear();
             swingLimitByBone.Clear();
             recoilRelaxers.Clear();
-            motorTension.Clear(); // PROTOTYPE (joint tension)
+            motorTension.Clear();
+            motorBodies.Clear();
         }
     }
 }

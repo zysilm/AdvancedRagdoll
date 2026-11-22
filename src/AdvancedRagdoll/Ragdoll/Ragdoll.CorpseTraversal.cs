@@ -308,6 +308,8 @@ public unsafe partial class Ragdoll
         private readonly Dictionary<nint, NpcTraversalProxyRequest> npcTraversalProxyRequests = new();
         private readonly Dictionary<nint, NpcTraversalProxy> npcTraversalProxies = new();
         private bool npcTraversalProxyActivityThisFrame;
+        // A walker stepped on the body this frame (the death guidance lets go).
+        internal bool StompedThisFrame { get; private set; }
 
         internal HashSet<int> DynamicBodyHandles => npcTraversalDynamicBodyHandles;
         internal object ProxySync => npcTraversalProxySync;
@@ -1487,6 +1489,7 @@ public unsafe partial class Ragdoll
         internal void UpdateNpcTraversalProxies(float dt, CharacterSurfaceRuntime? characterSurfaceRuntime)
         {
             npcTraversalProxyActivityThisFrame = false;
+            StompedThisFrame = false;
             if (simulation == null || bufferPool == null)
                 return;
 
@@ -1661,6 +1664,7 @@ public unsafe partial class Ragdoll
                         bodyRef.Velocity.Linear.X += tangent.X * lateralVelocity * side;
                         bodyRef.Velocity.Linear.Z += tangent.Y * lateralVelocity * side;
                         stompedThisFrame = true;
+                        StompedThisFrame = true;
                     }
 
                     // Avoid precision loss after very long Enemy Control sessions without changing the

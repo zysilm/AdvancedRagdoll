@@ -61,13 +61,13 @@ internal sealed class TensionRig : IDisposable
 
     public static readonly string[] Legs = { "leg_a_l", "leg_b_l", "leg_c_l", "leg_d_l", "leg_a_r", "leg_b_r", "leg_c_r", "leg_d_r" };
     public static readonly string[] Torso = { "spine_a", "spine_b", "spine_c" };
-    public static readonly string[] Arms = { "clavicle_l", "arm_a_l", "arm_b_l", "hand_l", "clavicle_r", "arm_a_r", "arm_b_r", "hand_r" };
+    public static readonly string[] Arms = { "clavicle_l", "arm_a_l", "leg_c_l", "hand_l", "clavicle_r", "arm_a_r", "arm_b_r", "hand_r" };
     public static readonly string[] HeadNeck = { "neck", "head" };
     public static readonly string[] Light = { "neck", "head", "hand_l", "hand_r", "leg_d_l", "leg_d_r" };
     private static readonly Dictionary<string, string> ParentOf = new()
     {
         ["spine_a"] = "pelvis", ["spine_b"] = "spine_a", ["spine_c"] = "spine_b", ["neck"] = "spine_c", ["head"] = "neck",
-        ["clavicle_l"] = "spine_c", ["arm_a_l"] = "clavicle_l", ["arm_b_l"] = "arm_a_l", ["hand_l"] = "arm_b_l",
+        ["clavicle_l"] = "spine_c", ["arm_a_l"] = "clavicle_l", ["leg_c_l"] = "arm_a_l", ["hand_l"] = "leg_c_l",
         ["clavicle_r"] = "spine_c", ["arm_a_r"] = "clavicle_r", ["arm_b_r"] = "arm_a_r", ["hand_r"] = "arm_b_r",
         ["leg_a_l"] = "pelvis", ["leg_b_l"] = "leg_a_l", ["leg_c_l"] = "leg_b_l", ["leg_d_l"] = "leg_c_l",
         ["leg_a_r"] = "pelvis", ["leg_b_r"] = "leg_a_r", ["leg_c_r"] = "leg_b_r", ["leg_d_r"] = "leg_c_r",
@@ -230,7 +230,7 @@ internal static class RigRuns
                      (RagdollTensionProfile.SlowSlump, 0f),
                  })
         {
-            PoseHoldPrototype.Softness = softness;
+            PoseHoldTuning.Softness = softness;
             using var rig = new TensionRig(pose, profile);
             var legs = new List<float>();
             var mean = new List<float>();
@@ -267,29 +267,30 @@ internal static class RigRuns
                               $"{F(lightEarly)} / {F(lightLate)} | {lateEnergy.ToString("E1", Inv)}");
             foreach (var line in rig.Output.Log.Where(l => !l.Contains("guidance", StringComparison.Ordinal)).Take(2)) Console.WriteLine("    " + line);
         }
-        PoseHoldPrototype.Softness = 0f;
+        PoseHoldTuning.Softness = 0f;
 
         Console.WriteLine();
-        Console.WriteLine("== F. A released joint comes back to its tension (budget of the forearm's motor, N m, read from the solver) ==");
+        Console.WriteLine("== F. A released joint comes back to its tension (budget of the left calf's motor, N m, read from the solver) ==");
         foreach (var profile in new[] { RagdollTensionProfile.None, RagdollTensionProfile.HoldPose })
         {
             using var rig = new TensionRig(StartPose.SideLying, profile);
             while (rig.Simulation == null) rig.RenderFrame();
             for (var i = 0; i < 20; i++) rig.RenderFrame();
-            var before = rig.MotorBudget("arm_b_l");
-            var softnessBefore = rig.MotorSoftness("arm_b_l");
-            rig.Ragdoll.ApplyAngularVelocity("arm_b_l", new Vector3(0f, 0f, 0.5f)); // releases the joint for 0.45 s
+            var before = rig.MotorBudget("leg_c_l");
+            var softnessBefore = rig.MotorSoftness("leg_c_l");
+            // What a landing does to the follow-through joints: the joint is released for 0.45 s.
+            typeof(Ragdoll).GetMethod("ReleaseJointForFollowThrough", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(rig.Ragdoll, new object[] { "leg_c_l", 0.45f });
             rig.RenderFrame();
-            var during = rig.MotorBudget("arm_b_l");
+            var during = rig.MotorBudget("leg_c_l");
             for (var i = 0; i < 35; i++) rig.RenderFrame();
-            var after = rig.MotorBudget("arm_b_l");
-            var softnessAfter = rig.MotorSoftness("arm_b_l");
+            var after = rig.MotorBudget("leg_c_l");
+            var softnessAfter = rig.MotorSoftness("leg_c_l");
             // The grab takes the body over: every tension goes at once.
             var slot = rig.Ragdoll.CreateGrabConstraint("spine_c", rig.Ragdoll.GetBodyWorldPosition("spine_c") ?? Vector3.Zero);
-            var grabbed = rig.MotorBudget("arm_b_l");
-            var grabbedLeg = rig.MotorBudget("leg_c_l");
+            var grabbed = rig.MotorBudget("leg_c_l");
+            var grabbedLeg = rig.MotorBudget("leg_c_r");
             Console.WriteLine($"{profile}: before the release {F(before, "F4")} (softness {F(softnessBefore, "0.###")}), released {F(during, "F4")}, " +
-                              $"0.6 s later {F(after, "F4")} (softness {F(softnessAfter, "0.###")}), after a grab {F(grabbed, "F4")} (calf {F(grabbedLeg, "F4")}); " +
+                              $"0.6 s later {F(after, "F4")} (softness {F(softnessAfter, "0.###")}), after a grab {F(grabbed, "F4")} (right calf {F(grabbedLeg, "F4")}); " +
                               $"{string.Join("; ", rig.Output.Log)}");
         }
     }

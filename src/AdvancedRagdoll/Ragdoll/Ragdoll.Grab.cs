@@ -112,7 +112,7 @@ public unsafe partial class Ragdoll
         collapse.DisarmEntryConditioning();
         StopKneePowerLossPattern();
         knee.Disarm();
-        StopPoseHold(); // PROTOTYPE (death guidance P0)
+        StopPoseHold();
 
         return grab.Create(boneName, targetBody, localOffset, initialTarget, grabbingNpcAddress, maxForce, maxSpeed,
             springFreq, GrabRigid);

@@ -18,6 +18,7 @@ public unsafe partial class Ragdoll
 
     private bool CreateStandingSupportCore(Vector3 anchorWorldPos, Quaternion uprightRot, string anchorBoneName)
     {
+        StopPoseHold(); // the support takes the body over (nothing unless something is held)
         if (!standing.Create(anchorWorldPos, uprightRot, anchorBoneName, grabSlots.Count > 0))
             return false;
         ApplyStandingAnchorCorrection();

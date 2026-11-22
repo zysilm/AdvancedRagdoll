@@ -110,7 +110,7 @@ public unsafe partial class Ragdoll
             BeginKneePowerLossForwardPattern();
         }
 
-        // PROTOTYPE (death guidance P0): the tension profile the settings name (none by default).
+        // Death guidance: the profile the settings name (none by default).
         BeginConfiguredPoseHold();
         return true;
     }
@@ -197,7 +197,7 @@ public unsafe partial class Ragdoll
         UpdateDirectedCollapseSpike(dt);
         UpdateCollapseEntryConditioning(dt);
         UpdateKneePowerLossPattern(dt);
-        UpdatePoseHold(dt); // PROTOTYPE (death guidance P0): nothing unless a tension profile runs
+        UpdatePoseHold(dt); // nothing unless a guidance profile runs
 
         TrackCharacterColliders(dt);
 
@@ -358,7 +358,7 @@ public unsafe partial class Ragdoll
             npcColliderMovedNearCorpse || grabSlots.Count > 0 ||
             directedCollapseActive ||
             entryConditioningActive || kneePowerLossActive || skeletonMoved || biomechanicalSettleActive ||
-            poseHold.Changing; // PROTOTYPE (death guidance P0): false unless a tension profile runs
+            poseHold.Changing; // false unless a guidance profile runs
         // BEPU owns rest detection for the whole constraint island. No ground-height heuristic or
         // velocity zeroing may freeze a distal limb before contact has actually settled it.
         var resting = stepper.IsResting(activityBlocksRest);

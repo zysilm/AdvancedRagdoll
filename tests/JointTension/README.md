@@ -1,8 +1,9 @@
-# Joint tension: does the joint motor hold a pose the way friction does? (prototype)
+# Joint tension: does the joint motor hold a pose the way friction does?
 
-PROTOTYPE of death guidance, phase P0. It prints numbers; it is not a pass/fail test and is not in the CI matrix.
-The code it measures (`Ragdoll.PoseHold.cs`, the tension part of `Ragdoll.Joints.cs`, `GuidedCollapseOptions.TensionProfile`)
-is a prototype too, to be reworked into the `PoseHold` component.
+The measurement behind the death guidance (`Ragdoll.PoseHold.cs`). It prints numbers; it is not a pass/fail test and
+is not in the CI matrix. The numbers under "What it showed" are of the first prototype (tensions in units of the
+limb's own gravity torque); the guidance now sizes the budget by the chain a joint carries, so section E prints
+other values, and section F releases the joint the way a landing does (a recoil is a hit and fades the hold).
 
 ```
 dotnet run -c Release             # everything

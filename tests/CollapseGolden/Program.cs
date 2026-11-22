@@ -44,6 +44,21 @@ var scenarios = new (string Name, Action<Output> Run)[]
     ("profile-directions-stop", Scenarios.ProfileDirectionsStop),
     ("kneel-pitch-chain", Scenarios.KneelPitchChain),
     ("asleep-wake-external", Scenarios.AsleepWakeExternal),
+    // Death guidance (GuidanceScenarios.cs).
+    ("guidance-hold-legs-kneeling", GuidanceScenarios.HoldLegsKneeling),
+    ("guidance-hold-legs-side-lying", GuidanceScenarios.HoldLegsSideLying),
+    ("guidance-hold-pose-kneeling", GuidanceScenarios.HoldPoseKneeling),
+    ("guidance-hold-pose-side-lying", GuidanceScenarios.HoldPoseSideLying),
+    ("guidance-slow-slump-kneeling", GuidanceScenarios.SlowSlumpKneeling),
+    ("guidance-slow-slump-side-lying", GuidanceScenarios.SlowSlumpSideLying),
+    ("guidance-knee-buckle-standing", GuidanceScenarios.KneeBuckleStanding),
+    ("guidance-knee-buckle-side-lying", GuidanceScenarios.KneeBuckleSideLying),
+    ("guidance-auto-standing", GuidanceScenarios.AutoStanding),
+    ("guidance-auto-kneeling", GuidanceScenarios.AutoKneeling),
+    ("guidance-auto-side-lying", GuidanceScenarios.AutoSideLying),
+    ("guidance-hold-grabbed", GuidanceScenarios.HoldGrabbed),
+    ("guidance-hold-landing", GuidanceScenarios.HoldLanding),
+    ("guidance-hold-kicked", GuidanceScenarios.HoldKicked),
 };
 
 var failed = 0;

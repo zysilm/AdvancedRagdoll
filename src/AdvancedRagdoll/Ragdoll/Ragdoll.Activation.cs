@@ -325,7 +325,7 @@ public unsafe partial class Ragdoll
         grab.Teardown();
         standing.Teardown();
         joints.Teardown();
-        poseHold.Reset(); // PROTOTYPE (death guidance P0)
+        poseHold.Reset();
         biomechanicalSettleRemaining = 0f;
         ragdollBones.Clear();
         surfaceRuntime.Teardown();

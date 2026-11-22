@@ -143,10 +143,13 @@ internal sealed class NoColliders : IHostColliders
 internal sealed class SyntheticSettings : IHostSettingsSource
 {
     public bool GuidedCollapse;
+    /// <summary>The death guidance profile (none by default).</summary>
+    public RagdollTensionProfile Guidance;
 
     public bool Refresh(HostSettings settings)
     {
         settings.GuidedCollapse.Enabled = GuidedCollapse;
+        settings.GuidedCollapse.TensionProfile = Guidance;
         return false;
     }
 }
