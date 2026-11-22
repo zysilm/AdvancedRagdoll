@@ -64,6 +64,25 @@ internal sealed class GuidedCollapseOptions
 {
     /// <summary>Knee buckle on death (the knee power-loss pattern, fixed at <see cref="GuidedCollapseKneePowerLossSettings"/>'s defaults).</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>PROTOTYPE (death guidance P0): the joint-tension profile begun when physics starts
+    /// (Ragdoll.PoseHold.cs). Not written when it is the default, so a recording made without it holds the same text
+    /// as before, and a recording without it reads as the default: the ragdoll as it was.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public RagdollTensionProfile TensionProfile { get; set; }
+}
+
+/// <summary>PROTOTYPE (death guidance P0): which joints hold their angles for a while after physics starts.</summary>
+internal enum RagdollTensionProfile
+{
+    /// <summary>Nothing is held: the ragdoll as it was.</summary>
+    None = 0,
+    /// <summary>"Hold the legs": hip, knee and ankle joints.</summary>
+    HoldLegs = 1,
+    /// <summary>"Hold the pose": every joint but head and neck.</summary>
+    HoldPose = 2,
+    /// <summary>"Slow slump": the whole body, let go in order (arms and head, torso, legs).</summary>
+    SlowSlump = 3,
 }
 
 /// <summary>How other characters' colliders are built (the same names and values as the plugin's saved setting).</summary>

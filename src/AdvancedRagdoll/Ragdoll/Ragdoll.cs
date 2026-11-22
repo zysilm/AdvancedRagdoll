@@ -319,6 +319,7 @@ public unsafe partial class Ragdoll : IDisposable
         characterColliders = new CharacterColliders(ctx);
         corpseTraversal = new CorpseTraversal(ctx);
         joints = new JointModel(ctx);
+        poseHold = new PoseHold(ctx, joints); // PROTOTYPE (death guidance P0)
         poseWriter = new PoseWriter(ctx);
         ctx.Recorder = recorder = new Recorder(ctx);
         rigBuilder = new RigBuilder(ctx, meshVolumes, structuralFit, joints, softTissue);
