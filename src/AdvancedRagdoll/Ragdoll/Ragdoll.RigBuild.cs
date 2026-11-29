@@ -147,6 +147,8 @@ public unsafe partial class Ragdoll
                 ExternalRigConnectedPairs = externalRigConnectedPairs,
                 SoftKinematicBodies = softKinematicBodyHandles,
                 NpcCollisionKinematicBodies = npcCollisionKinematicBodyHandles,
+                MeshPieceBodies = characterColliders.MeshPieceBodyHandles,
+                SupportPieceBodies = characterColliders.SupportPieceBodyHandles,
                 NpcTraversalGhostKinematicBodies = npcTraversalGhostKinematicBodyHandles,
                 NpcTraversalDynamicBodies = npcTraversalDynamicBodyHandles,
                 SoftBodyBodies = rigBuilder.SoftBodyBodies,
@@ -318,6 +320,7 @@ public unsafe partial class Ragdoll
         // Create NPC collision volumes — dynamically discover bones from each NPC's skeleton.
         // Works for any model (humanoid, monster, dragon) — no hardcoded bone names.
         characterColliders.ClearStates();
+        meshPieceTriangles = 0;
         corpseTraversal.ClearAnchors();
         if (settings.NpcCollisionActive && colliders.HasSelector)
         {
@@ -370,10 +373,10 @@ public unsafe partial class Ragdoll
         var activeNpcStatics = 0;
         foreach (var s in npcCollisionStates)
         {
-            totalNpcStatics += (s.IsFallback || s.IsMesh) ? 1 : s.BoneStatics.Count;
-            activeNpcStatics += (s.IsFallback || s.IsMesh)
+            totalNpcStatics += s.IsFallback ? 1 : s.BoneStatics.Count;
+            activeNpcStatics += s.IsFallback
                 ? 1
-                : s.Lightweight
+                : s.Lightweight && !s.MeshPieces
                     ? Math.Min(NpcLightweightCollisionSegments, s.BoneStatics.Count)
                     : s.BoneStatics.Count;
         }

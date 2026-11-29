@@ -1,6 +1,7 @@
 // This Source Code Form is subject to the Mozilla Public License, v. 2.0.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using AdvancedRagdoll.MeshVolume;
 using AdvancedRagdoll.Hosting;
@@ -188,6 +189,130 @@ public unsafe partial class Ragdoll
             finally { next?.Dispose(); }
         }
 
+        // Other characters' collision surfaces (Exact character collision, docs/MESH_COLLIDERS.md §3.2): the model of a
+        // character does not depend on the ragdoll that collides with it, so the surface is kept per character model and
+        // reused by later activations of this controller. The mesh source is still asked every time (the recording
+        // writes the surface it handed over); the capture it runs answers from here when it can.
+        private const int MaxCharacterColliderSurfaces = 8;
+        private readonly Dictionary<nint, (uint Entity, nint Draw, FrozenMeshGeometryCache? Cache)> characterSurfaces = new();
+        private readonly List<nint> characterSurfaceOrder = new();
+
+        /// <summary>A character's collision surface, as the mesh source hands it over (recorded); its reduced
+        /// surfaces are queued once and taken as they finish. Null when the model cannot be read.</summary>
+        internal FrozenMeshGeometryCache? ProvideCharacterSurface(nint address)
+        {
+            var cache = ctx.Meshes.ProvideBodySurface(address, BodySurfaceUse.CharacterCollider, () => CharacterSurface(address));
+            if (cache == null) return null;
+            var settings = ctx.Settings;
+            var tolerance = (float.IsFinite(settings.RagdollMeshLodToleranceMm) ? Math.Clamp(settings.RagdollMeshLodToleranceMm, .5f, 50f) : 3f) * .001f;
+            if (!cache.LodConfigured(settings.RagdollMeshCollisionLod, tolerance))
+                ctx.Meshes.ConfigureLod(cache, settings.RagdollMeshCollisionLod, tolerance);
+            while (ctx.Meshes.PollLod(cache, out var error))
+                if (error != null) ctx.Log.Warning(error, "Character collision surface LOD failed; full surface retained.");
+            return cache;
+        }
+
+        /// <summary>The cached surface of this character model, or a new capture (only ever run by the mesh source).</summary>
+        private FrozenMeshGeometryCache? CharacterSurface(nint address)
+        {
+            var entity = ctx.Actors.GetEntityId(address);
+            var draw = ctx.Meshes.ModelIdentity(address);
+            if (characterSurfaces.TryGetValue(address, out var known) && known.Entity == entity && known.Draw == draw)
+                return known.Cache;
+            known.Cache?.Dispose();
+            characterSurfaceOrder.Remove(address);
+            while (characterSurfaceOrder.Count >= MaxCharacterColliderSurfaces)
+            {
+                var oldest = characterSurfaceOrder[0];
+                characterSurfaceOrder.RemoveAt(0);
+                if (characterSurfaces.Remove(oldest, out var evicted)) evicted.Cache?.Dispose();
+            }
+            var cache = CaptureCharacterSurface(address);
+            characterSurfaces[address] = (entity, draw, cache);
+            characterSurfaceOrder.Add(address);
+            return cache;
+        }
+
+        /// <summary>
+        /// The rendered models of any character (a mount, a monster, a person), cut along its skin weights into one
+        /// region per skeleton bone and frozen bone-local. Every influence stays on its own bone (unlike the ragdoll's
+        /// own surface, which folds bones into its rig's regions); a triangle shared by several bones is split exactly
+        /// where their weights are equal (<see cref="BodyMeshPartitioner"/>), so no area is lost or doubled.
+        /// </summary>
+        private FrozenMeshGeometryCache? CaptureCharacterSurface(nint address)
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var skel = ctx.Skeletons.TryGetSkeleton(address);
+            if (skel == null || !skel.HasRoot) return null;
+            FrozenMeshGeometryCache? next = null;
+            try
+            {
+                var source = ctx.Meshes.CaptureRenderedGeometry(address, skel);
+                var faces = source.TriangleIndices.Length / 3;
+                if (faces == 0 || faces > MaxCharacterSourceFaces)
+                {
+                    ctx.Log.Info($"MeshColliders: 0x{address:X} model {(faces == 0 ? "unreadable" : $"has {faces} faces (over {MaxCharacterSourceFaces})")}; bone capsules for it.");
+                    return null;
+                }
+                var boneCount = Math.Min(skel.BoneCount, skel.ParentCount);
+                var vertices = new MeshWeightedVertex[source.Vertices.Length];
+                var weights = new Dictionary<int, float>();
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    weights.Clear();
+                    foreach (var influence in source.Vertices[i].Influences)
+                    {
+                        if ((uint)influence.BoneIndex >= (uint)boneCount || !(influence.Weight > 0f)) continue;
+                        weights[influence.BoneIndex] = weights.GetValueOrDefault(influence.BoneIndex) + influence.Weight;
+                    }
+                    var mapped = new MeshBodyWeight[weights.Count];
+                    int j = 0; float sum = 0f;
+                    foreach (var value in weights.Values) sum += value;
+                    foreach (var pair in weights) mapped[j++] = new MeshBodyWeight(pair.Key, pair.Value / sum);
+                    vertices[i] = new MeshWeightedVertex(source.Vertices[i].WorldPosition, mapped);
+                }
+                var parts = BodyMeshPartitioner.Partition(vertices, source.TriangleIndices);
+                if (parts.Count == 0) return null;
+                next = new();
+                var root = skel.Root;
+                var rootRotation = Quaternion.Normalize(root.Rotation);
+                var scale = ctx.GetCharacterScale(address, skel);
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                var regionFaces = 0;
+                foreach (var part in parts.OrderBy(p => p.Key))
+                {
+                    var name = part.Key < skel.BoneNameCount ? skel.BoneName(part.Key) : null;
+                    if (string.IsNullOrEmpty(name) || !names.Add(name)) continue;
+                    ref var pose = ref skel.ModelPose[part.Key];
+                    var origin = root.Position + Vector3.Transform(new Vector3(pose.Translation.X, pose.Translation.Y, pose.Translation.Z) * scale, rootRotation);
+                    var rotation = Quaternion.Normalize(rootRotation * pose.Rotation);
+                    next.Add(name, part.Value, origin, rotation);
+                    regionFaces += part.Value.Indices.Length / 3;
+                }
+                var result = next; next = null;
+                var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                ctx.Log.Info($"MeshColliders: captured 0x{address:X}: {result.Count} bone regions, {faces} source faces -> {regionFaces} faces, {ms:F1} ms.");
+                return result;
+            }
+            catch (Exception ex)
+            {
+                ctx.Log.Warning(ex, $"MeshColliders: capture of 0x{address:X} failed; bone capsules for it.");
+                return null;
+            }
+            finally { next?.Dispose(); }
+        }
+
+        /// <summary>Source faces a character's models may have for its collision surface (the ragdoll's own surface has
+        /// the same limit).</summary>
+        internal const int MaxCharacterSourceFaces = 100000;
+
+        private void ClearCharacterSurfaces()
+        {
+            foreach (var entry in characterSurfaces.Values) entry.Cache?.Dispose();
+            characterSurfaces.Clear();
+            characterSurfaceOrder.Clear();
+        }
+
         private void PollWeaponContactMeshes()
         {
             foreach (var entry in weaponContactMeshes.Values)
@@ -207,6 +332,7 @@ public unsafe partial class Ragdoll
         {
             frozenMeshCache?.Dispose(); frozenMeshCache = null;
             ClearWeaponContactMeshes();
+            ClearCharacterSurfaces();
         }
 
         // a6-12

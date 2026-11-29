@@ -302,25 +302,6 @@ internal sealed class RecordingMeshSource : IMeshSource
         return fits;
     }
 
-    public bool TryCollectActorTriangles(nint actor, IHostSkeleton skeleton, string label, bool verboseLog,
-        List<Triangle> triangles, out int loadedModels, out int processedMeshes)
-    {
-        var ok = inner.TryCollectActorTriangles(actor, skeleton, label, verboseLog, triangles, out loadedModels, out processedMeshes);
-        var w = Writer;
-        if (w == null) return ok;
-        using (w.Begin(RecordType.MeshProduct))
-        {
-            w.Str(MeshProductKind.ActorTriangles);
-            w.U64((ulong)actor);
-            w.Str(label);
-            w.Bool(ok);
-            w.I32(loadedModels);
-            w.I32(processedMeshes);
-            w.V3s(MemoryMarshal.Cast<Triangle, Vector3>(CollectionsMarshal.AsSpan(triangles)));
-        }
-        return ok;
-    }
-
     public void PollHairMesh() => inner.PollHairMesh();
 
     public HairMeshBinding? HairMesh => inner.HairMesh;

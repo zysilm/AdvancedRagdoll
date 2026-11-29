@@ -366,6 +366,10 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     public HashSet<(int, int)>? ExternalRigConnectedPairs;
     public HashSet<int>? SoftKinematicBodies;
     public HashSet<int>? NpcCollisionKinematicBodies;
+    // Exact character collision (docs/MESH_COLLIDERS.md §3.4): other characters' rendered surfaces, one kinematic
+    // triangle mesh per bone, and those of them that are a support surface right now (the ground's material).
+    public HashSet<int>? MeshPieceBodies;
+    public HashSet<int>? SupportPieceBodies;
     public HashSet<int>? NpcTraversalGhostKinematicBodies;
     public HashSet<int>? NpcTraversalDynamicBodies;
     public HashSet<int>? RestrictedStatics;
@@ -458,6 +462,10 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
             // punts the strands and they whip the corpse.
             if (IsExternalRigNoRagdollContact(a.BodyHandle.Value) || IsExternalRigNoRagdollContact(b.BodyHandle.Value))
                 return false;
+            // A mesh piece is a surface of no thickness: find the contact while a falling body is still up to one
+            // detection's travel away from it.
+            if (MeshPieceBodies is { Count: > 0 } pieces && pieces.Contains(kinematic.BodyHandle.Value))
+                speculativeMargin = MathF.Max(speculativeMargin, Ragdoll.MeshPieceSpeculativeMargin);
             return true;
         }
 
@@ -561,6 +569,25 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
             pairMaterial.FrictionCoefficient = Math.Clamp(Friction, 0.45f, 0.9f);
             pairMaterial.SpringSettings = new SpringSettings(6, 4);
         }
+        else if (IsMeshPieceContact(pair, out var support))
+        {
+            // Another character's rendered surface. A support surface (a character driven by a ragdoll, or a still
+            // piece of an animated one) is the ground: same material as the exact ground. A moving piece of an
+            // animated character keeps the soft material of a walking character below. Either way the overlap the
+            // pair started with is allowed and only kept from getting deeper (a rider's legs round a saddle).
+            if (support)
+            {
+                pairMaterial.MaximumRecoveryVelocity = 2f;
+                pairMaterial.SpringSettings = new SpringSettings(30, 1);
+            }
+            else
+            {
+                pairMaterial.MaximumRecoveryVelocity = 0.12f;
+                pairMaterial.FrictionCoefficient = MathF.Min(Friction, 0.28f);
+                pairMaterial.SpringSettings = new SpringSettings(8, 3);
+            }
+            StartOverlap?.Apply(pair.A.BodyHandle.Value, pair.B.BodyHandle.Value, ref manifold);
+        }
         else if (IsNpcCollisionKinematicContact(pair))
         {
             // A walking NPC is an infinite-mass kinematic body. The default crisp material turns
@@ -627,6 +654,18 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
         => SoftKinematicBodies != null &&
            ((pair.A.Mobility == CollidableMobility.Kinematic && SoftKinematicBodies.Contains(pair.A.BodyHandle.Value)) ||
             (pair.B.Mobility == CollidableMobility.Kinematic && SoftKinematicBodies.Contains(pair.B.BodyHandle.Value)));
+
+    private bool IsMeshPieceContact(CollidablePair pair, out bool support)
+    {
+        support = false;
+        if (MeshPieceBodies is not { Count: > 0 } pieces) return false;
+        int piece;
+        if (pair.A.Mobility == CollidableMobility.Kinematic && pieces.Contains(pair.A.BodyHandle.Value)) piece = pair.A.BodyHandle.Value;
+        else if (pair.B.Mobility == CollidableMobility.Kinematic && pieces.Contains(pair.B.BodyHandle.Value)) piece = pair.B.BodyHandle.Value;
+        else return false;
+        support = SupportPieceBodies != null && SupportPieceBodies.Contains(piece);
+        return true;
+    }
 
     private bool IsNpcCollisionKinematicContact(CollidablePair pair)
         => NpcCollisionKinematicBodies != null &&

@@ -568,6 +568,30 @@ public unsafe partial class Ragdoll
             }
         }
 
+        /// <summary>Another character's pose read from the host's pose board (<see cref="RecordType.PoseBoardRead"/>).</summary>
+        internal void PoseBoardRead(nint address, BoardPose? pose)
+        {
+            var w = Writer;
+            if (w == null) return;
+            try
+            {
+                using (w.Begin(RecordType.PoseBoardRead))
+                {
+                    w.U64((ulong)address);
+                    w.Bool(pose != null);
+                    if (pose == null) return;
+                    w.V3(pose.Root.Position);
+                    w.Quat(pose.Root.Rotation);
+                    w.V3(pose.Root.Scale);
+                    w.Bytes(MemoryMarshal.AsBytes(pose.Pose.AsSpan(0, pose.Count)));
+                }
+            }
+            catch (Exception ex) when (AbortPartial())
+            {
+                Fault(ex);
+            }
+        }
+
         // World queries, random draws and clock stamps are recorded by the decorators in
         // Hosting/RecordingDecorators.cs.
 
@@ -791,25 +815,6 @@ public unsafe partial class Ragdoll
                     w.Ints(geometry.Indices);
                     w.Ints(default);
                     w.I32(geometry.Indices.Length / 3);
-                }
-            }
-            catch (Exception ex) when (AbortPartial())
-            {
-                Fault(ex);
-            }
-        }
-
-        internal void Triangles(string use, List<Triangle> triangles, Vector3 scale)
-        {
-            var w = Writer;
-            if (w == null) return;
-            try
-            {
-                using (w.Begin(RecordType.Triangles))
-                {
-                    w.Str(use);
-                    w.V3(scale);
-                    w.V3s(MemoryMarshal.Cast<Triangle, Vector3>(CollectionsMarshal.AsSpan(triangles)));
                 }
             }
             catch (Exception ex) when (AbortPartial())
@@ -1238,7 +1243,7 @@ public unsafe partial class Ragdoll
     private void RecStructuralFits(Dictionary<string, StructuralMeshFitter.Fit> fits) => recorder.StructuralFits(fits);
     /// <summary>The cached bone-local surface of a character, the first time this recording sees that cache.</summary>
     private void RecMeshCache(FrozenMeshGeometryCache? cache, string use) => recorder.MeshCache(cache, use);
-    private void RecTriangles(string use, List<Triangle> triangles, Vector3 scale) => recorder.Triangles(use, triangles, scale);
+    private void RecPoseBoardRead(nint address, BoardPose? pose) => recorder.PoseBoardRead(address, pose);
 
     private void RecInitEnd(bool ok, int solverIterations, int solverSubsteps, bool generic)
     {

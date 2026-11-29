@@ -312,6 +312,11 @@ internal enum RecordType : ushort
     /// game outside the per-frame pose capture (for example when a grab attaches to a bone that has no body).</summary>
     BoneWorldPosition = 74,
 
+    /// <summary>actor:u64, found:bool; when found: rootPosition:Vector3, rootRotation:Quaternion, rootScale:Vector3,
+    /// pose:Bytes (the model-space body pose, 48 bytes per bone). Another character's pose as the ragdoll driving it
+    /// published it on the host's pose board (Hosting/RagdollPoseBoard.cs), read for its mesh collider pieces.</summary>
+    PoseBoardRead = 75,
+
     // ---- calls from the rest of the plugin ----
 
     /// <summary>depth:i32 (0 = called from outside; more = called while another recorded call or a frame was
@@ -359,9 +364,8 @@ internal enum PosePurpose
     ColliderFrame = 5,
     /// <summary>Target, when the hull fit was started at activation.</summary>
     Activation = 6,
-    /// <summary>A mesh collider follows its character's skeleton root each frame; only the root is used, and it is
-    /// recorded as the ActorTransform record of <see cref="ActorSite.ColliderMesh"/> (stage A2b names the site so a
-    /// replay can answer it from there).</summary>
+    /// <summary>Retired (0.1.0-beta.6): the whole-mesh collider that followed its character's skeleton root. Kept so
+    /// older recordings still name it; nothing reads it any more.</summary>
     ColliderMeshRoot = 100,
 }
 
@@ -384,6 +388,7 @@ internal enum ActorSite
 {
     TerrainPatchCandidate = 0,
     ColliderRoot = 1,
+    /// <summary>Retired (0.1.0-beta.6) with the whole-mesh collider; older recordings still have it.</summary>
     ColliderMesh = 2,
     ColliderFallback = 3,
     ColliderFallbackBuild = 4,
@@ -407,7 +412,8 @@ internal enum ActorSite
 /// Written by the recorder's RecordingMeshSource.WriteCache.</summary>
 internal static class MeshProductKind
 {
-    /// <summary>use:i32 (0 = the frozen surface, 1 = a weapon-contact surface), actor:u64, then a cache (see above, no LOD flag).</summary>
+    /// <summary>use:i32 (0 = the frozen surface, 1 = a weapon-contact surface, 2 = another character's collision
+    /// surface), actor:u64, then a cache (see above, no LOD flag).</summary>
     public const string BodySurface = "bodySurface";
     /// <summary>use:i32 (0 = built at initialization, 1 = installed between steps), bone:str, ok:bool; when ok: sourceVertexIndices:I32Array,
     /// indices:I32Array, sourceFaceCount:i32, requestedTolerance:f32, maxVertexDisplacement:f32, maxSampledError:f32,
@@ -420,7 +426,8 @@ internal static class MeshProductKind
     public const string SoftTissueFits = "softTissueFits";
     /// <summary>actor:u64, label:str, ok:bool, loadedModels:i32, processedMeshes:i32, triangles:Vector3Array (3 per triangle).
     /// The label (the character's name, as the collider provider lists it) only goes into log lines; it is kept to
-    /// show whose mesh it is, and a replay does not compare it.</summary>
+    /// show whose mesh it is, and a replay does not compare it. Retired (0.1.0-beta.6, whole-mesh collider): written by
+    /// older libraries only; another character's collision surface is now a "bodySurface" of use 2.</summary>
     public const string ActorTriangles = "actorTriangles";
     /// <summary>rebuild:bool.</summary>
     public const string HairMeshRebuild = "hairMeshRebuild";

@@ -255,6 +255,9 @@ internal enum BodySurfaceUse
     Frozen = 0,
     /// <summary>A surface for weapon contacts only, when the frozen one does not hold that character.</summary>
     WeaponContact = 1,
+    /// <summary>Another character's collision surface (Exact character collision): one region per skinned skeleton
+    /// bone, named after the bone. A host may keep it per character model and hand it back for later activations.</summary>
+    CharacterCollider = 2,
 }
 
 /// <summary>Where a reduced collision surface is taken from a cached body surface.</summary>
@@ -311,11 +314,6 @@ internal interface IMeshSource
     Dictionary<int, Ragdoll.SoftTissueMeshFit> SoftTissueFits(nint actor, IHostSkeleton skeleton,
         HashSet<int> candidates, bool verboseLog);
 
-    /// <summary>Another character's skinned models as one triangle soup (model space, unscaled, outward winding);
-    /// false when its skin transforms cannot be read.</summary>
-    bool TryCollectActorTriangles(nint actor, IHostSkeleton skeleton, string label, bool verboseLog,
-        List<Triangle> triangles, out int loadedModels, out int processedMeshes);
-
     /// <summary>Framework thread, under the controller's hair lock: follows the local player's hair model and loads
     /// its samples in the background; when <see cref="HairMesh"/> changes the live hair rebuilds
     /// (<see cref="TakeHairMeshRebuild"/>).</summary>
@@ -347,9 +345,6 @@ internal sealed class NoMeshSource : IMeshSource
     public Task<Ragdoll.StructuralFitResult>? StartStructuralFit(nint actor, IHostSkeleton skeleton) => null;
     public Dictionary<int, Ragdoll.SoftTissueMeshFit> SoftTissueFits(nint actor, IHostSkeleton skeleton,
         HashSet<int> candidates, bool verboseLog) => new();
-    public bool TryCollectActorTriangles(nint actor, IHostSkeleton skeleton, string label, bool verboseLog,
-        List<Triangle> triangles, out int loadedModels, out int processedMeshes)
-    { loadedModels = processedMeshes = 0; return false; }
     public void PollHairMesh() { }
     public HairMeshBinding? HairMesh => null;
     public bool TakeHairMeshRebuild() => false;
@@ -370,6 +365,9 @@ internal sealed class RagdollHostServices
     public IRagdollScheduler Scheduler { get; init; } = TaskRagdollScheduler.Instance;
     /// <summary>The character models (stage A2b); none by default.</summary>
     internal IMeshSource Meshes { get; init; } = NoMeshSource.Instance;
+    /// <summary>The board the host's ragdolls publish their poses on (docs/MESH_COLLIDERS.md §3.3), shared by all its
+    /// controllers; none by default (colliders then read the game's skeletons only).</summary>
+    internal IHostPoseBoard? PoseBoard { get; init; }
     /// <summary>How the host was built (written into recordings), and the follow handling that differs with it.
     /// The library is compiled once; until stage A4 these were the plugin's conditional compilation.</summary>
     public RagdollBuildInfo Build { get; init; }

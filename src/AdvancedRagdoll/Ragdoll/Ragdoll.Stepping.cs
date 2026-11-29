@@ -235,6 +235,8 @@ public unsafe partial class Ragdoll
         if (rec != null) RecFrameEnd(substeps, resting, renderAlpha);
 
         if (!WriteFramePose(skel, dt, boneCount, renderAlpha)) return;
+        // Other ragdolls that collide with this character see it as written (docs/MESH_COLLIDERS.md §3.3).
+        if (skel.HasRoot) host.PoseBoard?.Publish(targetCharacterAddress, skel.Root, skel.ModelPose);
         UpdateFollowTarget(isLocalPlayerTarget);
     }
 
@@ -385,11 +387,7 @@ public unsafe partial class Ragdoll
             {
                 if (suspendedNpcAddress != nint.Zero && npcState.NpcAddress == suspendedNpcAddress)
                 {
-                    if (npcState.IsMesh)
-                    {
-                        MoveNpcKinematic(ref npcState, npcState.MeshHandle, npcCollisionParkPos, Quaternion.Identity, dt);
-                    }
-                    else if (npcState.IsFallback)
+                    if (npcState.IsFallback)
                     {
                         MoveNpcKinematic(ref npcState, npcState.FallbackHandle, npcCollisionParkPos, Quaternion.Identity, dt);
                     }
@@ -429,29 +427,6 @@ public unsafe partial class Ragdoll
                     // Back in range — the reposition below snaps the statics onto the skeleton.
                     npcState.Parked = false;
                     characterColliders.SetState(i, npcState);
-                }
-
-                if (npcState.IsMesh)
-                {
-                    var npcSkelMesh = skeletons.TryGetSkeleton(npcState.NpcAddress, PosePurpose.ColliderMeshRoot);
-                    Vector3 meshWorldPos;
-                    Quaternion meshWorldRot;
-                    if (npcSkelMesh != null && npcSkelMesh.HasRoot)
-                    {
-                        var meshRoot = npcSkelMesh.Root;
-                        meshWorldPos = meshRoot.Position;
-                        meshWorldRot = meshRoot.Rotation;
-                    }
-                    else
-                    {
-                        meshWorldPos = actors.GetPosition(npcState.NpcAddress, ActorSite.ColliderMesh);
-                        meshWorldRot = Quaternion.Identity;
-                    }
-
-                    if (rec != null) RecActorTransform(ActorSite.ColliderMesh, npcState.NpcAddress, meshWorldPos, meshWorldRot, false, Vector3.One);
-                    MoveNpcKinematic(ref npcState, npcState.MeshHandle, meshWorldPos, meshWorldRot, dt);
-                    characterColliders.SetState(i, npcState);
-                    continue;
                 }
 
                 if (npcState.IsFallback)
@@ -517,40 +492,61 @@ public unsafe partial class Ragdoll
                     npcState.LightweightExtrasParked = false;
                 }
 
+                // Mesh pieces follow the pose the character is drawn in: the one its own ragdoll published when a
+                // ragdoll drives it (the game's skeleton holds the animation until that ragdoll writes), otherwise
+                // the skeleton (docs/MESH_COLLIDERS.md §3.3).
+                BoardPose? board = null;
+                if (npcState.MeshPieces)
+                {
+                    board = ReadBoardPose(npcState.NpcAddress);
+                    npcState.RagdollDriven = board != null;
+                }
+                var pieceRoot = board?.Root ?? npcRoot;
+                ReadOnlySpan<BoneQs> piecePose = board != null ? board.Pose.AsSpan(0, board.Count) : ns.ModelPose;
+
                 for (int b = 0; b < npcState.BoneStatics.Count; b++)
                 {
                     if (!IsNpcBoneProxyActive(npcState, b, lightweightAttackMode))
                         continue;
                     var bs = npcState.BoneStatics[b];
                     if (bs.BoneIndex < 0 || bs.BoneIndex >= ns.BoneCount) continue;
-                    if (bs.ParentBoneIndex < 0 || bs.ParentBoneIndex >= ns.BoneCount) continue;
-
-                    // Read parent→child segment from current animation pose
-                    ref var parentMt = ref ns.ModelPose[bs.ParentBoneIndex];
-                    var parentWorldPos = NpcModelToWorld(
-                        new Vector3(parentMt.Translation.X, parentMt.Translation.Y, parentMt.Translation.Z),
-                        npcSkelPos, npcSkelRot, npcVisualScale);
-
-                    ref var childMt = ref ns.ModelPose[bs.BoneIndex];
-                    var childWorldPos = NpcModelToWorld(
-                        new Vector3(childMt.Translation.X, childMt.Translation.Y, childMt.Translation.Z),
-                        npcSkelPos, npcSkelRot, npcVisualScale);
-
-                    var segment = childWorldPos - parentWorldPos;
-                    var segLen = segment.Length();
 
                     Vector3 capsuleCenter;
                     Quaternion capsuleRot;
-                    if (segLen > 0.01f)
+                    if (bs.IsMeshPiece)
                     {
-                        var segDir = segment / segLen;
-                        capsuleCenter = parentWorldPos + (segLen * bs.CenterFactor) * segDir;
-                        capsuleRot = RotationFromYToDirection(segment);
+                        if (bs.BoneIndex >= piecePose.Length) continue;
+                        PieceWorldPose(pieceRoot, piecePose, bs.BoneIndex, npcVisualScale, out capsuleCenter, out capsuleRot);
                     }
                     else
                     {
-                        capsuleCenter = parentWorldPos;
-                        capsuleRot = Quaternion.Identity;
+                        if (bs.ParentBoneIndex < 0 || bs.ParentBoneIndex >= ns.BoneCount) continue;
+
+                        // Read parent→child segment from current animation pose
+                        ref var parentMt = ref ns.ModelPose[bs.ParentBoneIndex];
+                        var parentWorldPos = NpcModelToWorld(
+                            new Vector3(parentMt.Translation.X, parentMt.Translation.Y, parentMt.Translation.Z),
+                            npcSkelPos, npcSkelRot, npcVisualScale);
+
+                        ref var childMt = ref ns.ModelPose[bs.BoneIndex];
+                        var childWorldPos = NpcModelToWorld(
+                            new Vector3(childMt.Translation.X, childMt.Translation.Y, childMt.Translation.Z),
+                            npcSkelPos, npcSkelRot, npcVisualScale);
+
+                        var segment = childWorldPos - parentWorldPos;
+                        var segLen = segment.Length();
+
+                        if (segLen > 0.01f)
+                        {
+                            var segDir = segment / segLen;
+                            capsuleCenter = parentWorldPos + (segLen * bs.CenterFactor) * segDir;
+                            capsuleRot = RotationFromYToDirection(segment);
+                        }
+                        else
+                        {
+                            capsuleCenter = parentWorldPos;
+                            capsuleRot = Quaternion.Identity;
+                        }
                     }
 
                     var bodyRef = simulation!.Bodies.GetBodyReference(bs.Handle);
@@ -561,7 +557,9 @@ public unsafe partial class Ragdoll
                     var strikeTravel = capsuleCenter - oldPos;
                     var strikeMotionValid = strikeTravel.LengthSquared() <=
                                             MathF.Pow(MathF.Max(2f, CollisionScale(npcVisualScale) * 2f), 2f);
-                    MoveNpcBoneKinematic(ref bs, shapeCenter, capsuleRot, dt);
+                    MoveNpcBoneKinematic(ref bs, shapeCenter, capsuleRot, dt, soften: !(bs.IsMeshPiece && npcState.RagdollDriven));
+                    if (bs.IsMeshPiece)
+                        UpdatePieceSupport(ref bs, npcState.RagdollDriven);
                     npcState.BoneStatics[b] = bs;
                     var collisionScale = bs.AppliedCollisionScale > 0f ? bs.AppliedCollisionScale : 1f;
                     var boneReach = Vector3.Distance(capsuleCenter, npcRootPos) +

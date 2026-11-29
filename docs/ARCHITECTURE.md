@@ -237,7 +237,7 @@ A6-10).
 <!-- a6-6 -->
 | Component | File | Owns |
 | --- | --- | --- |
-| `CharacterColliders` | `Ragdoll.Colliders.cs` | the colliders of the other characters (per character: bone capsules, a skinned mesh or one fallback capsule), the lightweight set, the two kinematic body sets the narrow phase reads for them, the corpse bounds and wake centre, whether a collider moved near the corpse this frame |
+| `CharacterColliders` | `Ragdoll.Colliders.cs` | the colliders of the other characters (per character: bone pieces — capsule segments, or with Exact character collision one triangle mesh per skinned bone driven by velocity each fixed step — or one fallback capsule), the lightweight set, the kinematic body sets the narrow phase reads for them (all character pieces, mesh pieces, support pieces), the corpse bounds and wake centre, whether a collider moved near the corpse this frame. A character driven by another ragdoll is read from the host's pose board (`Hosting/RagdollPoseBoard.cs`) |
 | `CorpseTraversal` | `Ragdoll.CorpseTraversal.cs` | the retained support pairs of the NPCs standing on the corpse and the capsule query buffer, the face landmarks, the traversal mass multiplier, the finite-mass carriers of autonomous followers with their requests, lock and body set |
 
 Since A6-6 the context also holds whether physics has started and the settle window (`BeginBiomechanicalSettle`, with

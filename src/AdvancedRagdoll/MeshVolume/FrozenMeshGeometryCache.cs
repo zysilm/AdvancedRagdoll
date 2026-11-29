@@ -39,8 +39,16 @@ internal sealed class FrozenMeshGeometryCache : IDisposable
         parts.Add(part);
     }
 
+    private bool lodConfigured, lodEnabled;
+    private float lodTolerance;
+
+    /// <summary>Whether <see cref="ConfigureLod"/> already ran with these values (a cache shared by later activations
+    /// queues its reduced surfaces once).</summary>
+    public bool LodConfigured(bool enabled, float tolerance) => lodConfigured && lodEnabled == enabled && lodTolerance == tolerance;
+
     public void ConfigureLod(bool enabled, float tolerance)
     {
+        lodConfigured = true; lodEnabled = enabled; lodTolerance = tolerance;
         builds?.Dispose();
         builds = enabled ? new() : null;
         for (int i = 0; i < parts.Count; i++)

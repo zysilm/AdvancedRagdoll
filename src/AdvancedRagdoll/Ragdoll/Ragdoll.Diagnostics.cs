@@ -111,19 +111,23 @@ public unsafe partial class Ragdoll
     /// <summary>
     /// Time spent by every ragdoll since the last <see cref="TakeFrameCost"/>: in all (render-frame
     /// work), tracking living characters' collision, and stepping physics; and how many ragdoll
-    /// frames were stepped (not resting) and how many character collision sets were tracked.
+    /// frames were stepped (not resting) and how many character collision sets were tracked. MeshPieceSteps: mesh
+    /// collider pieces (Exact character collision) driven into place, summed over the fixed steps; MeshPiecesMs: the
+    /// time that took (inside PhysicsMs; the pieces' per-frame tracking is in CollidersMs).
     /// </summary>
     internal readonly record struct FrameCost(int Frames, int SteppedFrames, long TrackedColliders,
-        double TotalMs, double CollidersMs, double PhysicsMs);
+        double TotalMs, double CollidersMs, double PhysicsMs, long MeshPieceSteps, double MeshPiecesMs);
 
     private static long costFrames, costStepped, costTracked, costTotalTicks, costColliderTicks, costPhysicsTicks;
+    private static long costMeshPieceSteps, costMeshPieceTicks;
 
     internal static FrameCost TakeFrameCost()
     {
         static double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         var cost = new FrameCost((int)costFrames, (int)costStepped, costTracked,
-            Ms(costTotalTicks), Ms(costColliderTicks), Ms(costPhysicsTicks));
+            Ms(costTotalTicks), Ms(costColliderTicks), Ms(costPhysicsTicks), costMeshPieceSteps, Ms(costMeshPieceTicks));
         costFrames = costStepped = costTracked = costTotalTicks = costColliderTicks = costPhysicsTicks = 0;
+        costMeshPieceSteps = costMeshPieceTicks = 0;
         return cost;
     }
 }

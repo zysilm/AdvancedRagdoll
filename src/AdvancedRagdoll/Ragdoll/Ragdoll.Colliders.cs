@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using AdvancedRagdoll.MeshVolume;
 using AdvancedRagdoll.Recording;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -17,15 +18,26 @@ namespace AdvancedRagdoll;
 
 public unsafe partial class Ragdoll
 {
-    // Per-bone kinematic collision body for an NPC (dynamically created from skeleton)
+    // One piece of another character's collision, a kinematic body driven by its skeleton. Either a capsule along a
+    // parent->child segment (the default) or, with Exact character collision, the rendered surface one bone skins,
+    // posed by that bone (docs/MESH_COLLIDERS.md §3.3).
     private struct NpcBoneStatic
     {
         public BodyHandle Handle;
         public TypedIndex ShapeIndex;
         public int BoneIndex;           // this bone's skeleton index
-        public int ParentBoneIndex;     // parent bone for segment direction
-        public float BaseHalfLength;    // unscaled half-length of the capsule body segment
-        public float BaseRadius;        // unscaled capsule radius
+        public int ParentBoneIndex;     // parent bone for segment direction (a mesh piece: -1)
+        public float BaseHalfLength;    // unscaled half-length of the capsule body segment (a mesh piece: 0)
+        public float BaseRadius;        // unscaled capsule radius (a mesh piece: the radius around its bone that holds it)
+        public bool IsMeshPiece;        // the bone's rendered surface, posed by the bone itself
+        public int Triangles;           // a mesh piece's collision faces
+        public bool Support;            // a mesh piece currently given the ground's contact material
+        // A mesh piece is driven by velocity, one fixed step at a time (CharacterColliders.SyncMeshPieces): where its
+        // bone is this frame, and whether the velocity that takes it there is capped (an animated character).
+        public Vector3 TargetPosition;
+        public Quaternion TargetOrientation;
+        public bool SoftenVelocity;
+        public float TargetSpeed;       // how fast the target moved this frame (m/s), for the support material
         public float CenterFactor;      // parent->child fraction where the capsule is centered
         public string BoneName;
         public Vector3 ShapeCenterOffset;
@@ -80,16 +92,17 @@ public unsafe partial class Ragdoll
     private bool NpcMayTouchCorpse(in NpcCollisionState state, Vector3 root)
         => characterColliders.NpcMayTouchCorpse(state, root);
 
-    // Per-NPC collision state (bone-based, skinned mesh, or single-capsule fallback)
+    // Per-NPC collision state (bone pieces, or single-capsule fallback)
     private struct NpcCollisionState
     {
         public nint NpcAddress;
         public List<NpcBoneStatic> BoneStatics;   // populated when skeleton readable
         public BodyHandle FallbackHandle;          // used when skeleton unreadable
         public bool IsFallback;
-        public bool IsMesh;
-        public BodyHandle MeshHandle;
-        public TypedIndex MeshShapeIndex;
+        // The pieces are the character's rendered surface, one per skinned bone (Exact character collision).
+        public bool MeshPieces;
+        // Last frame its pose came from the ragdoll driving it (the host's pose board), not from its animation.
+        public bool RagdollDriven;
         public Vector3 PreviousPosition;
         public Quaternion PreviousOrientation;
         public bool HasPreviousPose;
@@ -146,8 +159,11 @@ public unsafe partial class Ragdoll
         var npcVisualScale = GetCharacterScale(address, ns);
         var npcShapeScale = CollisionScale(npcVisualScale);
 
-        if (settings.RagdollNpcCollisionMode == RagdollNpcCollisionMode.Mesh &&
-            BuildMeshCollision(address, ns, npcSkelPos, npcSkelRot, label))
+        // Exact character collision: only the local player's own ragdoll (the same rule as the exact ground: a wave of
+        // enemies dying together must not each build every character's surface). A character whose model cannot be
+        // read, or is over the budget, gets the capsule pieces.
+        if (settings.RagdollNpcCollisionMode == RagdollNpcCollisionMode.Mesh && targetIsLocalPlayer &&
+            BuildMeshPieceCollision(address, ns, label))
             return;
 
         if (!characterColliders.BuildBoneCollision(address, label, scale, capsuleRadius, ns,
@@ -159,7 +175,9 @@ public unsafe partial class Ragdoll
 
     private static bool IsNpcBoneProxyActive(in NpcCollisionState state, int boneIndex, bool attackMode)
     {
-        if (!state.Lightweight)
+        // The swarm's light subset is chosen among capsule segments; a character with mesh pieces (only ever seen by the
+        // local player's own ragdoll) keeps all of them.
+        if (!state.Lightweight || state.MeshPieces)
             return true;
         if (boneIndex < 0 || boneIndex >= state.BoneStatics.Count)
             return false;
@@ -179,96 +197,163 @@ public unsafe partial class Ragdoll
         public float[] NearestBoneDistances;
     }
 
-    private bool BuildMeshCollision(nint address, IHostSkeleton ns, Vector3 npcSkelPos, Quaternion npcSkelRot, string label)
+    // Exact character collision budget (docs/MESH_COLLIDERS.md §3.5): collision faces of one character, and of all the
+    // characters one ragdoll collides with. Over it, a character gets the capsule pieces.
+    internal const int MeshPieceActorBudget = 20000;
+    internal const int MeshPieceTotalBudget = 60000;
+    // A piece is a zero-thickness surface: a body falling onto it at up to ~7 m/s must find the contact one detection
+    // (1/60 s) before it reaches the surface.
+    internal const float MeshPieceSpeculativeMargin = 0.12f;
+
+    /// <summary>
+    /// Exact character collision (docs/MESH_COLLIDERS.md §3): one kinematic triangle mesh per skinned bone of the
+    /// character, the rendered surface that bone skins, frozen bone-local and posed by the bone every frame. The surface
+    /// comes from the character's model (<see cref="MeshVolumes.ProvideCharacterSurface"/>, recorded), reduced only
+    /// within the user's Mesh LOD tolerance. False (nothing built) when the model cannot be read or is over the budget.
+    /// </summary>
+    private bool BuildMeshPieceCollision(nint address, IHostSkeleton ns, string label)
     {
         if (simulation == null || bufferPool == null)
             return false;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var cache = meshVolumes.ProvideCharacterSurface(address);
+        if (cache == null)
+            return false;
 
-        try
+        var parts = new List<(int Bone, string Name, BodyMeshGeometry Local)>();
+        int triangles = 0, sourceTriangles = 0;
+        foreach (var name in cache.Names.ToArray())
         {
-            // The character's skinned models as drawn (the mesh source reads them).
-            var triangles = new List<Triangle>(Math.Min(MeshCollisionMaxTriangles, 1024));
-            if (!meshes.TryCollectActorTriangles(address, ns, label, settings.RagdollVerboseLog, triangles,
-                    out var loadedModels, out var processedMeshes))
-            {
-                log.Warning($"Ragdoll: {label} mesh collision skipped; skin transforms unavailable");
-                return false;
-            }
-
-            if (triangles.Count < 4)
-            {
-                log.Warning($"Ragdoll: {label} mesh collision produced {triangles.Count} triangles from {loadedModels} models; using bone capsules");
-                return false;
-            }
-
-            if (TryCreateMeshShape(triangles, GetCharacterScale(address, ns), out var shapeIndex))
-            {
-                var rootRot = Quaternion.Normalize(npcSkelRot);
-                var bodyHandle = simulation.Bodies.Add(BodyDescription.CreateKinematic(
-                    new RigidPose(npcSkelPos, rootRot),
-                    default(BodyVelocity),
-                    new CollidableDescription(shapeIndex, 0.04f),
-                    new BodyActivityDescription(0.01f)));
-                characterColliders.AddKinematicBody(bodyHandle.Value);
-
-                characterColliders.AddState(new NpcCollisionState
-                {
-                    NpcAddress = address,
-                    BoneStatics = new List<NpcBoneStatic>(),
-                    IsFallback = false,
-                    IsMesh = true,
-                    MeshHandle = bodyHandle,
-                    MeshShapeIndex = shapeIndex,
-                    PreviousPosition = npcSkelPos,
-                    PreviousOrientation = rootRot,
-                    HasPreviousPose = true,
-                });
-
-                var meshScale = GetCharacterScale(address, ns);
-                log.Info($"Ragdoll: {label} mesh collision - {triangles.Count} triangles from {loadedModels} models/{processedMeshes} meshes, rootScale=({meshScale.X:F3},{meshScale.Y:F3},{meshScale.Z:F3})");
-                return true;
-            }
-
-            log.Warning($"Ragdoll: {label} mesh collision failed to create BEPU mesh shape; using bone capsules");
+            var bone = ResolveBoneIndex(ns, name);
+            if (bone < 0 || bone >= ns.BoneCount)
+                continue;
+            if (cache.TryGetSurfaceGeometry(name, out var full))
+                sourceTriangles += full.Indices.Length / 3;
+            if (!meshes.TryGetCollisionGeometry(cache, name, out var local))
+                continue;
+            parts.Add((bone, name, local));
+            triangles += local.Indices.Length / 3;
+        }
+        if (parts.Count == 0)
+        {
+            log.Info($"MeshColliders: {label} has no surface on its skeleton's bones; bone capsules for it.");
             return false;
         }
-        catch (Exception ex)
+        if (triangles > MeshPieceActorBudget || meshPieceTriangles + triangles > MeshPieceTotalBudget)
         {
-            log.Warning(ex, $"Ragdoll: {label} mesh collision build failed; using bone capsules");
+            log.Info($"MeshColliders: {label} has {triangles} collision faces (budget {MeshPieceActorBudget} each, " +
+                     $"{MeshPieceTotalBudget - meshPieceTriangles} left of {MeshPieceTotalBudget}); bone capsules for it.");
             return false;
         }
+
+        var board = ReadBoardPose(address);
+        var root = board?.Root ?? ns.Root;
+        ReadOnlySpan<BoneQs> pose = board != null ? board.Pose.AsSpan(0, board.Count) : ns.ModelPose;
+        var scale = GetCharacterScale(address, ns);
+        var pieces = new List<NpcBoneStatic>(parts.Count);
+        foreach (var part in parts)
+        {
+            if (part.Bone >= pose.Length)
+                continue;
+            PieceWorldPose(root, pose, part.Bone, scale, out var origin, out var rotation);
+            var mesh = OutwardMesh.Create(part.Local, bufferPool);
+            TypedIndex shape;
+            try { shape = simulation.Shapes.Add(mesh); }
+            catch { mesh.Dispose(bufferPool); throw; }
+            var radius = 0f;
+            foreach (var v in part.Local.Vertices)
+                radius = MathF.Max(radius, v.Length());
+            var handle = simulation.Bodies.Add(BodyDescription.CreateKinematic(
+                new RigidPose(origin, rotation), default(BodyVelocity),
+                new CollidableDescription(shape, 0.04f), new BodyActivityDescription(0.01f)));
+            characterColliders.AddKinematicBody(handle.Value);
+            characterColliders.AddMeshPiece(handle.Value, board != null);
+            startOverlap?.MarkNew(handle.Value);
+            pieces.Add(new NpcBoneStatic
+            {
+                Handle = handle,
+                ShapeIndex = shape,
+                BoneIndex = part.Bone,
+                ParentBoneIndex = -1,
+                BaseRadius = radius,
+                IsMeshPiece = true,
+                Triangles = part.Local.Indices.Length / 3,
+                Support = board != null,
+                BoneName = part.Name,
+                PreviousPosition = origin,
+                PreviousOrientation = rotation,
+                HasPreviousPose = true,
+                TargetPosition = origin,
+                TargetOrientation = rotation,
+                SoftenVelocity = board == null,
+                AppliedCollisionScale = 1f,
+            });
+        }
+        characterColliders.AddState(new NpcCollisionState
+        {
+            NpcAddress = address,
+            BoneStatics = pieces,
+            MeshPieces = true,
+            RagdollDriven = board != null,
+            TraversalSampleRoot = root.Position,
+            HasTraversalSampleRoot = true,
+        });
+        meshPieceTriangles += triangles;
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        log.Info($"MeshColliders: {label} pieces={pieces.Count} tris={sourceTriangles}/{triangles} (source/collision) " +
+                 $"build={ms:F1} ms{(board != null ? ", posed by its ragdoll" : "")}.");
+        return true;
     }
 
-    private bool TryCreateMeshShape(List<Triangle> triangles, Vector3 scale, out TypedIndex shapeIndex)
+    // A piece of an animated character is a support surface while it is still: it becomes one below the first speed and
+    // stops being one above the second (hysteresis, so breathing near the limit does not flip the material each frame).
+    private const float PieceSupportEnterSpeed = 0.25f;
+    private const float PieceSupportLeaveSpeed = 0.5f;
+
+    /// <summary>After a mesh piece moved: whether the narrow phase treats it as ground (docs/MESH_COLLIDERS.md §3.4).</summary>
+    private void UpdatePieceSupport(ref NpcBoneStatic piece, bool ragdollDriven)
     {
-        shapeIndex = default;
-        if (simulation == null || bufferPool == null || triangles.Count < 4)
-            return false;
-        if (rec != null) RecTriangles("actorMesh", triangles, scale);
+        var speed = piece.TargetSpeed;
+        var support = ragdollDriven || (piece.Support ? speed < PieceSupportLeaveSpeed : speed < PieceSupportEnterSpeed);
+        if (support == piece.Support) return;
+        piece.Support = support;
+        characterColliders.SetPieceSupport(piece.Handle.Value, support);
+    }
 
-        Buffer<Triangle> triangleBuffer = default;
-        var ownsTriangleBuffer = false;
-        try
-        {
-            bufferPool.Take<Triangle>(triangles.Count, out triangleBuffer);
-            ownsTriangleBuffer = true;
-            for (int i = 0; i < triangles.Count; i++)
-                triangleBuffer[i] = triangles[i];
+    /// <summary>
+    /// Captures a character's collision surface ahead of time, so a later activation of this controller finds it
+    /// ready (the host calls this, for example, for the player's mount while the player rides it). Does nothing
+    /// while the ragdoll is active (an activation asks for the surface itself, and that is what it records).
+    /// </summary>
+    internal void PrewarmCharacterCollider(nint address)
+    {
+        if (isActive || address == nint.Zero || settings.RagdollNpcCollisionMode != RagdollNpcCollisionMode.Mesh)
+            return;
+        meshVolumes.ProvideCharacterSurface(address);
+    }
 
-            var meshShape = new BepuPhysics.Collidables.Mesh(triangleBuffer, scale, bufferPool);
-            ownsTriangleBuffer = false;
-            shapeIndex = simulation.Shapes.Add(meshShape);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-        finally
-        {
-            if (ownsTriangleBuffer)
-                bufferPool.Return(ref triangleBuffer);
-        }
+    // Collision faces of the mesh pieces this ragdoll built (the budget above).
+    private int meshPieceTriangles;
+
+    /// <summary>A character's pose as the ragdoll driving it published it (recorded); null when no ragdoll drives it
+    /// or the host has no pose board.</summary>
+    private BoardPose? ReadBoardPose(nint address)
+    {
+        if (host.PoseBoard is not { } board)
+            return null;
+        var pose = board.TryRead(address, out var found) ? found : null;
+        if (rec != null) RecPoseBoardRead(address, pose);
+        return pose;
+    }
+
+    /// <summary>A mesh piece's pose: the bone's world origin and rotation, as the surface was frozen against.</summary>
+    private static void PieceWorldPose(RootTransform root, ReadOnlySpan<BoneQs> pose, int bone, Vector3 scale,
+        out Vector3 origin, out Quaternion rotation)
+    {
+        var q = pose[bone];
+        var rootRotation = Quaternion.Normalize(root.Rotation);
+        origin = NpcModelToWorld(new Vector3(q.Translation.X, q.Translation.Y, q.Translation.Z), root.Position, rootRotation, scale);
+        rotation = Quaternion.Normalize(rootRotation * q.Rotation);
     }
 
     private void CreateFallbackCharacterCollision(string label, nint address)
@@ -329,8 +414,9 @@ public unsafe partial class Ragdoll
         Vector3 targetPosition, Quaternion targetOrientation, float dt)
         => characterColliders.MoveNpcKinematic(ref state, handle, targetPosition, targetOrientation, dt);
 
-    private void MoveNpcBoneKinematic(ref NpcBoneStatic bone, Vector3 targetPosition, Quaternion targetOrientation, float dt)
-        => characterColliders.MoveNpcBoneKinematic(ref bone, targetPosition, targetOrientation, dt);
+    private void MoveNpcBoneKinematic(ref NpcBoneStatic bone, Vector3 targetPosition, Quaternion targetOrientation, float dt,
+        bool soften = true)
+        => characterColliders.MoveNpcBoneKinematic(ref bone, targetPosition, targetOrientation, dt, soften);
 
     private void RescaleNpcBoneCollision(ref NpcCollisionState state, float collisionScale)
         => characterColliders.RescaleNpcBoneCollision(ref state, collisionScale);
@@ -406,13 +492,13 @@ public unsafe partial class Ragdoll
     }
 
     /// <summary>
-    /// The colliders of the other characters the corpse collides with: their per-character state (bone capsules, a
-    /// skinned mesh or one fallback capsule), the kinematic body sets the narrow phase reads for them, the corpse
-    /// bounds that decide who is tracked, and whether a collider moved near the corpse this frame. The bone-capsule
-    /// build, the kinematic moves (parking, rescaling) and the lightweight and traversal-ghost switches live here.
-    /// The recorded reads (the skeleton at build, the actor position of a fallback capsule, the triangles of a mesh
-    /// collider) and the per-frame tracking loop of the stepping stay in the ragdoll. A component
-    /// (docs/ARCHITECTURE.md §8).
+    /// The colliders of the other characters the corpse collides with: their per-character state (bone pieces — capsule
+    /// segments or mesh pieces — or one fallback capsule), the kinematic body sets the narrow phase reads for them, the
+    /// corpse bounds that decide who is tracked, and whether a collider moved near the corpse this frame. The
+    /// bone-capsule build, the kinematic moves (parking, rescaling) and the lightweight and traversal-ghost switches
+    /// live here. The recorded reads (the skeleton at build, the actor position of a fallback capsule, a character's
+    /// collision surface, the pose board) and the per-frame tracking loop of the stepping stay in the ragdoll. A
+    /// component (docs/ARCHITECTURE.md §8).
     /// </summary>
     private sealed class CharacterColliders
     {
@@ -459,6 +545,27 @@ public unsafe partial class Ragdoll
         internal HashSet<int> KinematicBodyHandles => npcCollisionKinematicBodyHandles;
         internal HashSet<int> TraversalGhostBodyHandles => npcTraversalGhostKinematicBodyHandles;
         internal bool MovedNearCorpse => npcColliderMovedNearCorpse;
+
+        // Mesh pieces (Exact character collision), and those of them that are a support surface right now: pieces of a
+        // character driven by a ragdoll, and still pieces of an animated one. The narrow phase gives a support piece the
+        // ground's contact material and every other piece the soft material of a walking character
+        // (docs/MESH_COLLIDERS.md §3.4). Changed only between steps.
+        private readonly HashSet<int> meshPieceBodyHandles = new();
+        private readonly HashSet<int> supportPieceBodyHandles = new();
+        internal HashSet<int> MeshPieceBodyHandles => meshPieceBodyHandles;
+        internal HashSet<int> SupportPieceBodyHandles => supportPieceBodyHandles;
+
+        internal void AddMeshPiece(int bodyHandle, bool support)
+        {
+            meshPieceBodyHandles.Add(bodyHandle);
+            if (support) supportPieceBodyHandles.Add(bodyHandle);
+        }
+
+        internal void SetPieceSupport(int bodyHandle, bool support)
+        {
+            if (support) supportPieceBodyHandles.Add(bodyHandle);
+            else supportPieceBodyHandles.Remove(bodyHandle);
+        }
 
         /// <summary>A new collider: its kinematic body (the narrow phase's soft NPC material), then its state.</summary>
         internal void AddKinematicBody(int bodyHandle) => npcCollisionKinematicBodyHandles.Add(bodyHandle);
@@ -509,7 +616,7 @@ public unsafe partial class Ragdoll
         {
             if ((root - skelWorldPos).LengthSquared() > NpcCollisionUpdateRadius * NpcCollisionUpdateRadius)
                 return false;
-            if (!hasCorpseBounds || state.Reach <= 0f || state.IsMesh || state.IsFallback)
+            if (!hasCorpseBounds || state.Reach <= 0f || state.IsFallback)
                 return true;
             return DistanceToCorpseBounds(root) <= state.Reach * NpcReachAllowance + NpcReachMargin;
         }
@@ -803,11 +910,6 @@ public unsafe partial class Ragdoll
         {
             if (simulation == null) return;
             npcState.HasTraversalSampleRoot = false;
-            if (npcState.IsMesh)
-            {
-                MoveNpcKinematic(ref npcState, npcState.MeshHandle, parkPos, Quaternion.Identity, dt);
-                return;
-            }
             if (npcState.IsFallback)
             {
                 MoveNpcKinematic(ref npcState, npcState.FallbackHandle, parkPos, Quaternion.Identity, dt);
@@ -865,18 +967,103 @@ public unsafe partial class Ragdoll
                 npcColliderMovedNearCorpse = true;
         }
 
-        internal void MoveNpcBoneKinematic(ref NpcBoneStatic bone, Vector3 targetPosition, Quaternion targetOrientation, float dt)
+        /// <param name="soften">Cap the velocity the contact solver sees (an animated character walking into the corpse);
+        /// false for a piece of a character driven by a ragdoll, whose motion is physical.</param>
+        internal void MoveNpcBoneKinematic(ref NpcBoneStatic bone, Vector3 targetPosition, Quaternion targetOrientation, float dt,
+            bool soften = true)
         {
             if (simulation == null) return;
+            if (bone.IsMeshPiece)
+            {
+                SetMeshPieceTarget(ref bone, targetPosition, targetOrientation, dt, soften);
+                return;
+            }
             targetPosition = ParkingSpot(targetPosition, bone.Handle.Value);
             var body = simulation.Bodies.GetBodyReference(bone.Handle);
             if (MoveKinematicBody(body, targetPosition, targetOrientation,
                     ref bone.PreviousPosition, ref bone.PreviousOrientation, ref bone.HasPreviousPose, dt))
             {
-                SoftenNpcTraversalKinematicVelocity(body);
+                if (soften) SoftenNpcTraversalKinematicVelocity(body);
                 var scale = bone.AppliedCollisionScale > 0f ? bone.AppliedCollisionScale : 1f;
                 NoteNpcColliderMoved(targetPosition, (bone.BaseHalfLength + bone.BaseRadius) * scale);
             }
+        }
+
+        /// <summary>
+        /// A mesh piece's pose for this frame. A piece is not snapped there: it is a surface something may rest on, and
+        /// snapping a kinematic body that the solver also moves by its velocity puts it back by one step's travel
+        /// whenever the motion stops (a surface jumping a few centimetres up into what lies on it, which then sits
+        /// behind its one-sided faces and falls through). <see cref="SyncMeshPieces"/> moves it there by velocity
+        /// instead, before every fixed step. Parking and teleports are still placed at once.
+        /// </summary>
+        internal void SetMeshPieceTarget(ref NpcBoneStatic piece, Vector3 targetPosition, Quaternion targetOrientation,
+            float dt, bool soften)
+        {
+            if (simulation == null) return;
+            targetOrientation = Quaternion.Normalize(targetOrientation);
+            var body = simulation.Bodies.GetBodyReference(piece.Handle);
+            var parked = targetPosition.Y <= ParkingDepth || body.Pose.Position.Y <= ParkingDepth;
+            if (parked || !piece.HasPreviousPose ||
+                Vector3.Distance(targetPosition, body.Pose.Position) > KinematicTeleportSpeed * FixedTimestep)
+            {
+                targetPosition = ParkingSpot(targetPosition, piece.Handle.Value);
+                body.Pose.Position = targetPosition;
+                body.Pose.Orientation = targetOrientation;
+                body.Velocity.Linear = Vector3.Zero;
+                body.Velocity.Angular = Vector3.Zero;
+                body.Awake = true;
+                piece.PreviousPosition = targetPosition;
+                piece.PreviousOrientation = targetOrientation;
+                piece.HasPreviousPose = true;
+                piece.TargetPosition = targetPosition;
+                piece.TargetOrientation = targetOrientation;
+                piece.TargetSpeed = 0f;
+                return;
+            }
+            piece.TargetPosition = targetPosition;
+            piece.TargetOrientation = targetOrientation;
+            piece.SoftenVelocity = soften;
+            // The same deadband as the snapped kinematics: below it the piece is not moving (and wakes nothing).
+            if (Vector3.DistanceSquared(targetPosition, piece.PreviousPosition) < KinematicDeadbandPosSq &&
+                MathF.Abs(Quaternion.Dot(targetOrientation, piece.PreviousOrientation)) > KinematicDeadbandOrientationDot)
+            {
+                piece.TargetSpeed = 0f;
+                return;
+            }
+            piece.TargetSpeed = dt > 1e-5f ? Vector3.Distance(targetPosition, piece.PreviousPosition) / dt : 0f;
+            piece.PreviousPosition = targetPosition;
+            piece.PreviousOrientation = targetOrientation;
+            NoteNpcColliderMoved(targetPosition, piece.BaseRadius);
+        }
+
+        /// <summary>Before every fixed step: each mesh piece gets the velocity that brings it to its target by the end
+        /// of the step (capped for an animated character, as its snapped kinematics are).</summary>
+        internal void SyncMeshPieces(float timestep)
+        {
+            if (simulation == null || meshPieceBodyHandles.Count == 0 || timestep <= 1e-6f) return;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            foreach (var state in npcCollisionStates)
+            {
+                if (!state.MeshPieces) continue;
+                costMeshPieceSteps += state.BoneStatics.Count;
+                foreach (var piece in state.BoneStatics)
+                {
+                    var body = simulation.Bodies.GetBodyReference(piece.Handle);
+                    var linear = (piece.TargetPosition - body.Pose.Position) / timestep;
+                    var angular = AngularVelocityFromQuats(body.Pose.Orientation, piece.TargetOrientation, timestep);
+                    if (linear.LengthSquared() < 1e-8f && angular.LengthSquared() < 1e-8f)
+                    {
+                        body.Velocity.Linear = Vector3.Zero;
+                        body.Velocity.Angular = Vector3.Zero;
+                        continue;
+                    }
+                    body.Velocity.Linear = linear;
+                    body.Velocity.Angular = angular;
+                    if (piece.SoftenVelocity) SoftenNpcTraversalKinematicVelocity(body);
+                    body.Awake = true;
+                }
+            }
+            costMeshPieceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
         }
 
         internal void RescaleNpcBoneCollision(ref NpcCollisionState state, float collisionScale)
@@ -887,7 +1074,8 @@ public unsafe partial class Ragdoll
             for (var i = 0; i < state.BoneStatics.Count; i++)
             {
                 var bone = state.BoneStatics[i];
-                if (MathF.Abs(bone.AppliedCollisionScale - collisionScale) <= 0.0001f)
+                // A mesh piece has the character's scale baked in (its surface was captured as drawn).
+                if (bone.IsMeshPiece || MathF.Abs(bone.AppliedCollisionScale - collisionScale) <= 0.0001f)
                     continue;
 
                 var newCenterOffset = Vector3.Zero;
@@ -1058,9 +1246,7 @@ public unsafe partial class Ragdoll
                         npcTraversalGhostKinematicBodyHandles.Remove(handle.Value);
                 }
 
-                if (state.IsMesh)
-                    SetHandle(state.MeshHandle);
-                else if (state.IsFallback)
+                if (state.IsFallback)
                     SetHandle(state.FallbackHandle);
                 else
                     foreach (var bone in state.BoneStatics)
@@ -1079,11 +1265,13 @@ public unsafe partial class Ragdoll
         /// <summary>Activation: no collider has moved near the corpse yet.</summary>
         internal void ResetForActivation() => npcColliderMovedNearCorpse = false;
 
-        /// <summary>Simulation teardown: the two kinematic body sets the narrow phase reads.</summary>
+        /// <summary>Simulation teardown: the kinematic body sets the narrow phase reads.</summary>
         internal void ClearKinematicBodySets()
         {
             npcCollisionKinematicBodyHandles.Clear();
             npcTraversalGhostKinematicBodyHandles.Clear();
+            meshPieceBodyHandles.Clear();
+            supportPieceBodyHandles.Clear();
         }
 
         /// <summary>Simulation teardown: the colliders of the other characters.</summary>

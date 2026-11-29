@@ -28,8 +28,21 @@ internal sealed class StartOverlapAllowance
     private const float Spent = 0.001f;
 
     private readonly Dictionary<(int, int), (float Allowed, int Step)> pairs = new();
+    // Bodies added to a running simulation, by the step that is their first: a pair with one of them starts in that
+    // step, so its depth then becomes its allowance just as the depths of the first step do.
+    private readonly Dictionary<int, int> newBodies = new();
     private readonly object gate = new();
     private int step;
+
+    /// <summary>A body was just added: the overlap its pairs have in the next step is allowed (docs/MESH_COLLIDERS.md
+    /// §3.4). Bodies that exist from the start need no call.</summary>
+    public void MarkNew(int body)
+    {
+        lock (gate)
+            newBodies[body] = step + 1;
+    }
+
+    private bool StartsNow(int body) => newBodies.TryGetValue(body, out var first) && first == step;
 
     /// <summary>Call once before every simulation step. Depths seen during the first one become allowances.</summary>
     public void BeginStep()
@@ -59,7 +72,7 @@ internal sealed class StartOverlapAllowance
         float allowed;
         lock (gate)
         {
-            if (step <= 1)
+            if (step <= 1 || newBodies.Count > 0 && !pairs.ContainsKey(key) && (StartsNow(bodyA) || StartsNow(bodyB)))
             {
                 if (deepest <= Spent)
                     return;

@@ -14,6 +14,7 @@ public unsafe partial class Ragdoll
         if (simulation == null) return;
         startOverlap?.BeginStep();
         weaponContact.Sync();
+        characterColliders.SyncMeshPieces(timestep);
         meshVolumes.Step(timestep);
     }
 

@@ -411,7 +411,9 @@ public unsafe partial class Ragdoll
                         body.Pose.Position.Y - extentY,
                         body.Pose.Position.Y + extentY));
                 }
-                else if (!npcState.IsMesh)
+                // Mesh pieces are surfaces, not capsules: they give no traversal capsules (as the whole-mesh collider
+                // before them did not).
+                else if (!npcState.MeshPieces)
                 {
                     for (var boneIndex = 0; boneIndex < npcState.BoneStatics.Count; boneIndex++)
                     {

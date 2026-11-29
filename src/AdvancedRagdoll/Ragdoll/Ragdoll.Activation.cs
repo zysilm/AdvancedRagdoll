@@ -107,6 +107,8 @@ public unsafe partial class Ragdoll
     {
         if (!isActive) return;
         isActive = false;
+        // Nothing drives the character's pose any more: other ragdolls read its skeleton again.
+        host.PoseBoard?.Withdraw(targetCharacterAddress);
 
         // Restore animation speed before clearing the address. Gated on animationFrozen
         // (not physicsStarted) so a freeze that happened during a FAILED InitializePhysics
