@@ -51,7 +51,10 @@ internal sealed class SyntheticSkeleton : IHostSkeleton
     public short Parent(int bone) => Parents[bone];
     public int BoneNameCount => Names.Length;
     public string? BoneName(int bone) => Names[bone];
-    public ReadOnlySpan<BoneQs> ReferencePose => ReadOnlySpan<BoneQs>.Empty;
+    /// <summary>The reference pose (parent-relative), for the tests that give the skeleton one (tests/ElbowHinge);
+    /// null in the golden scenarios: no reference pose.</summary>
+    public BoneQs[]? Reference;
+    public ReadOnlySpan<BoneQs> ReferencePose => Reference;
     public bool HasRoot => true;
     public RootTransform Root => RootTransform;
     public bool TryGetDominantAnimation(out RagdollAnimationSample sample) { sample = default; return false; }

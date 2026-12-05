@@ -46,7 +46,9 @@ test), activated with a 0.05 s delay; a second character of the same skeleton st
 strike scenarios (registered with `AddLiveCollider`; the scenario moves its root and its right arm). The host answers a
 bone's world position from the skeleton (a grab on a bone without a body asks for it) and the second character's
 weapon transform from its right hand. The ground is a height function; the random source is seeded and writes every
-draw; background work runs inline; the settings are all off except the character-collision size.
+draw; background work runs inline; the settings are all off except the character-collision size. The skeleton has no
+reference pose here (`SyntheticSkeleton.Reference` stays null), so no joint takes a frame from one; `tests/ElbowHinge`
+links `Host.cs` and `Humanoid.cs` and sets one.
 
 ## Scenarios
 

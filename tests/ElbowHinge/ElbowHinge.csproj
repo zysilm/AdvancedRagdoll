@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- An elbow whose hinge frame comes from the reference pose (HingeFrameTargets) must be able to straighten from the
+       bend it is handed over in: its hyperextension wall rides the upper arm, not the forearm. It compiles every
+       library source file and drives Ragdoll with the synthetic host and humanoid of the contact golden test.
+       Run: dotnet run -c Release -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS0168;CS0169;CS0219;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The library's exact BepuPhysics package. -->
+    <PackageReference Include="BepuPhysics" Version="2.5.0-beta.22" />
+    <Compile Include="../../src/AdvancedRagdoll/**/*.cs" Exclude="../../src/AdvancedRagdoll/bin/**;../../src/AdvancedRagdoll/obj/**" Link="Production/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Fixtures/TestHumanoid.cs" Link="Fixtures/TestHumanoid.cs" />
+    <Compile Include="../ContactGolden/Host.cs" Link="Fixtures/Host.cs" />
+    <Compile Include="../ContactGolden/Humanoid.cs" Link="Fixtures/Humanoid.cs" />
+  </ItemGroup>
+</Project>

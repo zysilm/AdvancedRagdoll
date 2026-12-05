@@ -1248,6 +1248,7 @@ public unsafe partial class Ragdoll
                     var toeHinge = IsToeBone(skeletonProfile, rb.Name);
                     Vector3 hingeAxisWorld;
                     Vector3 flexionDirectionWorld;
+                    var elbowFoldRidesParent = false;
                     if (bindPoseHingeFrames.TryGetValue(rb.Name, out var kneeBindFrame))
                     {
                         // Bind-pose-derived axis (see BuildBindPoseHingeFrames): pose-independent,
@@ -1257,6 +1258,20 @@ public unsafe partial class Ragdoll
                             Vector3.Transform(kneeBindFrame.AxisBoneLocal, boneWorldRot), Vector3.UnitX);
                         flexionDirectionWorld = NormalizeOrFallback(
                             Vector3.Transform(kneeBindFrame.FlexionBoneLocal, boneWorldRot), frame.Forward);
+                        // The elbow is the one hinge that reads the fold direction (its hyperextension wall
+                        // below), and that wall sits on the PARENT: the fold direction must ride the upper
+                        // arm. The bone-local one above rides the forearm, so it turns with the elbow's own
+                        // flexion: the wall then always started the same ~77 degrees from the forearm
+                        // whatever the real bend, and an elbow handed over bent could fold further but never
+                        // straighten (it stopped ~18 degrees short of the hand-off bend). Cross(axis, upper
+                        // arm) is the same direction in the reference pose (the axis there is
+                        // Cross(parent, fold)) and does not move when the forearm flexes about the axis.
+                        if (boneDef.AnatomicalRole == SkeletonBoneRole.Elbow || IsForearmBone(skeletonProfile, rb.Name))
+                        {
+                            flexionDirectionWorld = NormalizeOrFallback(
+                                Vector3.Cross(hingeAxisWorld, parentSegDir), flexionDirectionWorld);
+                            elbowFoldRidesParent = true;
+                        }
                     }
                     else if (toeHinge)
                     {
@@ -1319,7 +1334,13 @@ public unsafe partial class Ragdoll
                         {
                             AxisLocalA = forearmLocalChild,
                             AxisLocalB = flexionLocalParent,
-                            MaximumSwingAngle = DegreesToRadians(95f),
+                            // With the fold direction on the upper arm the wall is anatomical, and an
+                            // animation can hand an elbow over past it (a combat stance does, by up to
+                            // 60 degrees): the wall opens to hold the start pose, like every other limit
+                            // built from the reference pose (ContainStart).
+                            MaximumSwingAngle = elbowFoldRidesParent
+                                ? joints.ContainStart($"{rb.Name} extension", DegreesToRadians(95f), segDirWorld, flexionDirectionWorld)
+                                : DegreesToRadians(95f),
                             SpringSettings = passiveLimitSpring,
                         };
                         var extensionHandle = simulation.Solver.Add(rb.BodyHandle, parentHandle, extensionLimit);
