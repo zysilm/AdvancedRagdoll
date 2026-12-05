@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The twist angle the rig build measures at the hand-off (JointModel.MeasureTwist) must be the one BEPU's
+       TwistLimit measures, sign included: the rig opens a twist range around it so the start pose is inside.
+       It compiles every library source file (internal types). Run: dotnet run -c Release -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS0168;CS0169;CS0219;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The library's exact BepuPhysics package. -->
+    <PackageReference Include="BepuPhysics" Version="2.5.0-beta.22" />
+    <Compile Include="../../src/AdvancedRagdoll/**/*.cs" Exclude="../../src/AdvancedRagdoll/bin/**;../../src/AdvancedRagdoll/obj/**" Link="Production/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -96,3 +96,5 @@ On a difference the test prints the scenario, the first differing line with its 
 Two runs give the same bytes. The output is bit-exact only on the same OS family, .NET runtime and BepuPhysics version:
 the golden files were written on Windows x64 with .NET 10, and CI runs this test on Windows. `.gitattributes` keeps
 the golden files' line ends untouched.
+
+Regenerated for 0.1.0-beta.8: every scenario gained the `[Ragdoll Init] Joint frames:` log line, and the scenarios whose physics changed did so only because a skeleton without a reference pose (this synthetic humanoid) now takes its joint axes from the skeleton root's rotation instead of the facing yaw, which this host reports as 0 while the root is turned.

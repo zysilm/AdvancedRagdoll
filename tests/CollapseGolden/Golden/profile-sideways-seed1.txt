@@ -14,6 +14,7 @@ RI Ragdoll: Raycast ground Y=0.000
 RI Ragdoll: terrain patches built (player + 0 enemies) + safety box at Y=-0.750
 RI [Ragdoll Init] 'pelvis' capsule clamped: halfLen 0.060 -> 0.023 (segLen=0.051)
 RI [Ragdoll Init] Anthropometric mass: resolved total = 70.00 kg (body mass = 70.0 kg)
+RI [Ragdoll Init] Joint frames: 0 from the reference pose, 21 from the skeleton root; anatomical range of motion off; limits are centred on the start pose
 RI Ragdoll: Animation frozen (saved speed=1.00)
 RI Ragdoll: belly-follow bone index=-1, head bone index=6
 RI Ragdoll: Physics initialized — 22 bodies, 0 NPCs (0 collision volumes), ground=0.000

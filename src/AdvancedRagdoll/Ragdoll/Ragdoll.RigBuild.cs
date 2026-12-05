@@ -244,6 +244,10 @@ public unsafe partial class Ragdoll
             ? joints.BuildBindPoseHingeFrames(skel)
             : new Dictionary<string, BindPoseHingeFrame>(StringComparer.Ordinal);
 
+        // The reference pose of the skeleton's bones, for the joints' anatomical frames (JointModel.JointFrame).
+        // A generated rig has no anatomy to refer to: its joints keep the frame of the skeleton root.
+        joints.CaptureReferencePose(genericSkeleton ? null : skel);
+
         // Deliberately NOT gated on RagdollVerboseLog: that flag also turns on per-step/per-joint
         // logging elsewhere, which floods the log file. This fires once per activation regardless.
         if (!genericSkeleton)
@@ -301,6 +305,7 @@ public unsafe partial class Ragdoll
 
         // Build ragdoll bone index set for fast lookup during propagation
         poseWriter.CollectBoneIndices();
+        joints.LogJointFrames();
 
         // Freeze animation so the death animation stops fighting physics.
         // With OverallSpeed=0, the animation system stops advancing time,
@@ -1156,16 +1161,14 @@ public unsafe partial class Ragdoll
             var ballSwingSpring = new SpringSettings(RagdollTuning.SoftLimitFrequency, RagdollTuning.SoftLimitDamping);
             var motorDamping = 0.01f;
 
-            // Capture the character-facing frame used by anatomical hinge axes.
-            var anatYaw = ctx.TargetCharacterAddress != nint.Zero
-                ? ctx.Actors.GetFacing(ctx.TargetCharacterAddress, ActorSite.Facing)
-                : 0f;
-            var anatForwardWorld = new Vector3(MathF.Sin(anatYaw), 0f, MathF.Cos(anatYaw));
-            // Tier C (swing) — anatomical reference axes for the directional ball limits, taken
-            // from the character's facing at activation and baked into the PARENT body's local
-            // frame so they tumble with the body, not from each limb's death pose.
-            var anatLateralWorld = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, anatForwardWorld));
-            joints.BeginRig(anatForwardWorld);
+            // Every joint's anatomical axes come from its own parent bone (JointModel.ResolveJointFrame, per
+            // joint below): the skeleton's forward / up / lateral axes turned by how far the parent bone is
+            // from its reference orientation, baked into the PARENT body's local frame so they tumble with the
+            // body. Not the character's facing, and not each limb's death pose.
+            joints.BeginRig();
+            var boneNameByIndex = new Dictionary<int, string>(ragdollBones.Count);
+            foreach (var rb in ragdollBones)
+                boneNameByIndex[rb.BoneIndex] = rb.Name;
 
             // BEPU's TwistLimit measurement degenerates once a ball joint's swing exceeds ~90
             // degrees. Keep the full configured swing cone and skip twist limits on wide joints.
@@ -1229,6 +1232,12 @@ public unsafe partial class Ragdoll
                 if (parentSegDir.LengthSquared() < 0.001f)
                     parentSegDir = Vector3.UnitY;
 
+                // The joint's anatomical frame: the parent bone's own forward / up / lateral axes and the
+                // child's rest on it, wherever the body is pointing.
+                var frame = joints.ResolveJointFrame(rb.Name,
+                    boneNameByIndex.TryGetValue(rb.ParentBoneIndex, out var parentBoneName) ? parentBoneName : null,
+                    boneWorldRotations, segDirWorld, anchorWorld);
+
                 // --- Positional + angular constraint ---
                 // SoftBody bones are never hinges even when their config says so (breast bones shipped
                 // with JointType=1): the hinge path would ignore their soft spring settings and
@@ -1247,20 +1256,22 @@ public unsafe partial class Ragdoll
                         hingeAxisWorld = NormalizeOrFallback(
                             Vector3.Transform(kneeBindFrame.AxisBoneLocal, boneWorldRot), Vector3.UnitX);
                         flexionDirectionWorld = NormalizeOrFallback(
-                            Vector3.Transform(kneeBindFrame.FlexionBoneLocal, boneWorldRot), anatForwardWorld);
+                            Vector3.Transform(kneeBindFrame.FlexionBoneLocal, boneWorldRot), frame.Forward);
                     }
                     else if (toeHinge)
                     {
                         hingeAxisWorld = NormalizeOrFallback(ProjectOntoPlane(
                             Vector3.Transform(Vector3.UnitX, childBodyRef.Pose.Orientation), segDirWorld), Vector3.UnitX);
-                        flexionDirectionWorld = NormalizeOrFallback(Vector3.Cross(hingeAxisWorld, parentSegDir), anatForwardWorld);
+                        flexionDirectionWorld = NormalizeOrFallback(Vector3.Cross(hingeAxisWorld, parentSegDir), frame.Forward);
                     }
                     else
                     {
+                        // A hinge the profile lists no reference-pose frame for: the fold direction is the
+                        // parent bone's own forward (knee: backward), from the joint's frame.
                         hingeAxisWorld = joints.ComputeProfileHingeAxis(
-                            boneDef.AnatomicalRole, parentSegDir, segDirWorld, childBodyRef.Pose.Orientation);
+                            boneDef.AnatomicalRole, parentSegDir, segDirWorld, childBodyRef.Pose.Orientation, frame.Forward);
                         flexionDirectionWorld = joints.ComputeHingeForward(
-                            boneDef.AnatomicalRole, hingeAxisWorld, parentSegDir, segDirWorld);
+                            boneDef.AnatomicalRole, hingeAxisWorld, parentSegDir, segDirWorld, frame.Forward);
                     }
                     var hingeAxisLocalChild = NormalizeOrFallback(Vector3.Transform(
                         hingeAxisWorld, Quaternion.Inverse(childBodyRef.Pose.Orientation)), Vector3.UnitX);
@@ -1379,10 +1390,11 @@ public unsafe partial class Ragdoll
                             });
                     }
 
-                    // Tier C — asymmetric ROM for this hinge (knee/elbow; a no-op for the toe, whose
-                    // SwingMinLimit/HasPassiveHingeRest both default to "off"). Resolved once here so
-                    // it drives the fold-stop cap and the passive rest bias below, and (only with the
-                    // RagdollAnatomicalRom Advanced Filter on) the directional flexion limit.
+                    // Tier C — the anatomical flexion range of this hinge (knee/elbow; a no-op for the toe,
+                    // whose SwingMinLimit/HasPassiveHingeRest both default to "off"): with the
+                    // RagdollAnatomicalRom Advanced Filter on it is the fold-stop's cap. The signed interval
+                    // about the hinge axis (which side is flexion, where hyperextension stops) is the joint's
+                    // own limit above, always on.
                     JointRom hingeRom = default;
                     bool hasHingeRom = settings.RagdollAnatomicalRom &&
                         (boneDef.AnatomicalRole == SkeletonBoneRole.Knee || boneDef.AnatomicalRole == SkeletonBoneRole.Elbow) &&
@@ -1393,10 +1405,6 @@ public unsafe partial class Ragdoll
                         hasHingeRom ? hingeRom.FlexionMax : (float?)null);
                     joints.AddAnatomicalHingeRestBias(rb.BodyHandle, parentHandle, childBodyRef, parentBodyRef,
                         boneDef, hingeAxisWorld, parentSegDir, segDirWorld);
-
-                    if (hasHingeRom)
-                        joints.AddAnatomicalHingeFlexionLimit(rb.BodyHandle, parentHandle, childBodyRef, parentBodyRef,
-                            boneDef, hingeAxisWorld, parentSegDir, segDirWorld, hingeRom, passiveLimitSpring);
 
                     if (settings.RagdollVerboseLog)
                         log.Info($"[Ragdoll Joint] '{rb.Name}' passive signed joint axis=({hingeAxisWorld.X:F2},{hingeAxisWorld.Y:F2},{hingeAxisWorld.Z:F2})");
@@ -1494,17 +1502,29 @@ public unsafe partial class Ragdoll
                     {
                         // Generic ball joints retain their configured cone. Shoulder/clavicle edges use
                         // the firm boundary because the whole arm can otherwise hold them far outside it.
-                        // Tier C (swing): hips, arm-side shoulders, and the spine chain get DIRECTIONAL
-                        // anatomical limits below — a symmetric cone cannot hold flexion 95° /
-                        // abduction 45° / adduction 25° at once (hip splay). Only while the
-                        // RagdollAnatomicalRom Advanced Filter is on (off by default).
+                        // Tier C (swing), only while the RagdollAnatomicalRom Advanced Filter is on:
+                        //  - a joint with a range-of-motion entry (hips, shoulders, the spine chain) gets
+                        //    DIRECTIONAL anatomical limits below — a symmetric cone cannot hold flexion 95° /
+                        //    abduction 45° / adduction 25° at once (hip splay);
+                        //  - the other joints of the trunk and the limb roots (clavicle, spine, neck, head) keep
+                        //    their configured cone and twist range, but measured from the joint's REST on its
+                        //    parent (the reference pose), not from the pose the body happened to be handed over in.
+                        //  - the ankle keeps its range around the hand-off pose: the ground, not the shin, decides
+                        //    where a planted foot points, and a range fixed on the shin makes a straight leg under
+                        //    load buckle sideways at the knee instead of folding (measured, RAGDOLL_JOINT_MODEL.md).
+                        // Both read the joint's frame, so they hold in any body orientation. Cloth, soft tissue
+                        // and weapon bones have no anatomical rest: the pose they hang in is theirs.
                         JointRom swingRom = default;
                         var hasSwingRom = settings.RagdollAnatomicalRom &&
                             (boneDef.AnatomicalRole == SkeletonBoneRole.Hip ||
                              boneDef.AnatomicalRole == SkeletonBoneRole.Spine ||
-                             (boneDef.AnatomicalRole == SkeletonBoneRole.Shoulder &&
-                              IsUpperArmBone(skeletonProfile, rb.Name))) &&
+                             boneDef.AnatomicalRole == SkeletonBoneRole.Shoulder) &&
                             TryGetAnatomicalRom(skeletonProfile, rb.Name, out swingRom);
+                        var restReferenced = settings.RagdollAnatomicalRom && !hasSwingRom && frame.FromReferencePose &&
+                            (boneDef.AnatomicalRole == SkeletonBoneRole.Hip ||
+                             boneDef.AnatomicalRole == SkeletonBoneRole.Spine ||
+                             boneDef.AnatomicalRole == SkeletonBoneRole.Shoulder ||
+                             boneDef.AnatomicalRole == SkeletonBoneRole.Head);
                         var hipKneecapCaps = hasSwingRom && boneDef.AnatomicalRole == SkeletonBoneRole.Hip;
 
                         if (boneDef.SwingLimit > 0)
@@ -1531,14 +1551,22 @@ public unsafe partial class Ragdoll
                                     MathF.Max(swingRom.AbductionMax, swingRom.AdductionMax)));
 
                                 // The directional caps below own the real anatomical shape; this
-                                // bounding cone becomes a hard wall anchored on the anatomical
-                                // vertical (not a soft suggestion around the death pose).
-                                var anatConeAxis = Vector3.Dot(segDirWorld, Vector3.UnitY) >= 0f
-                                    ? Vector3.UnitY
-                                    : -Vector3.UnitY;
+                                // bounding cone becomes a hard wall (not a soft suggestion around the
+                                // death pose). Its axis is the joint's neutral on the parent: for a
+                                // symmetric range the segment's rest direction; for a directional one the
+                                // anatomical position the clinical angles are measured from, the limb
+                                // hanging along the parent's own down.
+                                var anatConeAxis = JointModel.IsSymmetricSwing(swingRom) ? frame.RestSegment : -frame.Up;
+                                effectiveCone = joints.ContainStart($"{rb.Name} cone", effectiveCone, segDirWorld, anatConeAxis);
                                 coneAxisParentLocal = Vector3.Normalize(Vector3.Transform(
                                     anatConeAxis, Quaternion.Inverse(parentBodyRef.Pose.Orientation)));
                                 coneSpring = limitSpring;
+                            }
+                            else if (restReferenced)
+                            {
+                                effectiveCone = joints.ContainStart($"{rb.Name} cone", effectiveCone, segDirWorld, frame.RestSegment);
+                                coneAxisParentLocal = Vector3.Normalize(Vector3.Transform(
+                                    frame.RestSegment, Quaternion.Inverse(parentBodyRef.Pose.Orientation)));
                             }
 
                             var swingLimit = new SwingLimit
@@ -1564,16 +1592,14 @@ public unsafe partial class Ragdoll
                             // soft-edge spring let body weight shove the legs 40° past every limit.
                             if (hasSwingRom)
                                 joints.AddDirectionalSwingLimits(rb.Name, rb.BodyHandle, parentHandle,
-                                    childBodyRef, parentBodyRef, segDirWorld, anchorWorld,
-                                    anatForwardWorld, anatLateralWorld, swingRom,
+                                    childBodyRef, parentBodyRef, segDirWorld, frame, swingRom,
                                     ballSwingSpring, limitSpring);
 
                             // Hip axial rotation: capped via the kneecap-facing axis (below), which
                             // stays valid at any flexion — see AddKneecapFacingLimits.
                             if (hipKneecapCaps)
                                 joints.AddKneecapFacingLimits(rb.Name, rb.BodyHandle, parentHandle,
-                                    childBodyRef, parentBodyRef, segDirWorld, anchorWorld,
-                                    anatForwardWorld, anatLateralWorld, limitSpring);
+                                    childBodyRef, parentBodyRef, frame, limitSpring);
 
                             // Ankle dorsiflexion wall. The symmetric cone above treats "sole tips up
                             // toward the shin" and "toes point down away from the shin" as equally
@@ -1629,13 +1655,24 @@ public unsafe partial class Ragdoll
                         {
                             var refDir = joints.ComputeAnatomicalBallTwistReference(segDirWorld, parentSegDir);
                             var twistBasis = CreateTwistBasis(segDirWorld, refDir);
+                            // The parent's side of the measurement. Off the anatomical range of motion it is
+                            // the same basis, so zero twist is the hand-off pose. On it, zero twist is the
+                            // joint's rest: the child's basis turned back to where it sits in the reference
+                            // pose on the parent, and the range opened if the hand-off twist is outside it.
+                            var parentTwistBasis = twistBasis;
+                            if ((hasSwingRom || restReferenced) && frame.FromReferencePose)
+                            {
+                                parentTwistBasis = Quaternion.Normalize(Quaternion.Inverse(frame.RestToLive) * twistBasis);
+                                joints.ContainStartTwist($"{rb.Name} twist",
+                                    JointModel.MeasureTwist(twistBasis, parentTwistBasis), ref ballTwistMin, ref ballTwistMax);
+                            }
                             simulation.Solver.Add(rb.BodyHandle, parentHandle,
                                 new TwistLimit
                                 {
                                     LocalBasisA = Quaternion.Normalize(
                                         Quaternion.Inverse(childBodyRef.Pose.Orientation) * twistBasis),
                                     LocalBasisB = Quaternion.Normalize(
-                                        Quaternion.Inverse(parentBodyRef.Pose.Orientation) * twistBasis),
+                                        Quaternion.Inverse(parentBodyRef.Pose.Orientation) * parentTwistBasis),
                                     MinimumAngle = ballTwistMin,
                                     MaximumAngle = ballTwistMax,
                                     SpringSettings = limitSpring,
