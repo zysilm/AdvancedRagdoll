@@ -6,10 +6,17 @@
 //   1. Handed over bent 90 degrees: both elbows must straighten to under 10 degrees. (With the fold direction riding
 //      the forearm instead of the upper arm, the hyperextension wall sat about 17 degrees below the hand-off bend,
 //      whatever it was, and the elbow stopped there.)
-//   2. Handed over bent 30 degrees the wrong way: the wall opens to hold that pose, so the first physics frame does not
-//      throw the forearm back toward the wall (it does not move; 6 degrees with the wall left at its anatomical
-//      place), and the arm still hangs straight afterwards.
-//   3. Handed over in the reference pose and swung: the hand that holds the chest moves it half a metre forward and
+//   2. Handed over bent 30 degrees the wrong way (against the reference pose's fold direction): a bend that large is
+//      the plane the elbow hinges in, so it is plain flexion, the first frame does not move it and the arm hangs
+//      straight afterwards. Handed over bent 8 degrees the wrong way: that small a bend still leans on the reference
+//      axis, by which it is past the hyperextension wall; the wall opens to hold it (the first frame does not move it;
+//      5 degrees with the wall left at its anatomical place).
+//   3. Handed over bent 50 degrees with the forearm bone rolled 75 degrees about its own length (a pronated forearm,
+//      as animations pose it): the elbow must still straighten to under 10 degrees, and the first frame must not move
+//      it. The hinge axis is the normal of the plane the arm is bent in, not an axis read from the forearm bone's
+//      frame: that one rolls with the bone, ends up 42 degrees from the upper arm instead of 90, and the forearm can
+//      then only circle the upper arm (it ended at 47 degrees).
+//   4. Handed over in the reference pose and swung: the hand that holds the chest moves it half a metre forward and
 //      back, once every two seconds. A dead elbow has no torque of its own, so the forearm must lag and lead the upper
 //      arm: each elbow must flex past 20 degrees at some point of the swing. (With a servo pulling the elbow
 //      straight, as the knee has, the arm swung as one rod and neither elbow passed 10 degrees.)
@@ -31,18 +38,20 @@ var failures = 0;
 failures += Run("bent 90", handOffBend: 90f, maxEndBend: 10f, maxFirstFrameMove: float.PositiveInfinity);
 failures += Run("bent 30 the wrong way", handOffBend: -30f, maxEndBend: 10f, maxFirstFrameMove: 3f);
 
+failures += Run("bent 8 the wrong way", handOffBend: -8f, maxEndBend: 10f, maxFirstFrameMove: 3f);
+failures += Run("bent 50, forearm rolled 75", handOffBend: 50f, maxEndBend: 10f, maxFirstFrameMove: 3f, forearmRoll: 75f);
 failures += RunSwing("held and swung", minPeakBend: 20f);
 
 Console.WriteLine(failures == 0 ? "PASS" : $"FAILED ({failures})");
 return failures == 0 ? 0 : 1;
 
-int Run(string name, float handOffBend, float maxEndBend, float maxFirstFrameMove)
+int Run(string name, float handOffBend, float maxEndBend, float maxFirstFrameMove, float forearmRoll = 0f)
 {
     var output = new Output();
     var skeleton = GoldenHumanoid.Skeleton(Actor, Stance.NarrowStraight);
     skeleton.Reference = ParentRelative(skeleton);
     foreach (var side in new[] { "_l", "_r" })
-        PoseElbow(skeleton, side, handOffBend);
+        PoseElbow(skeleton, side, handOffBend, forearmRoll);
     // High above the ground: nothing but the grab holds the body.
     skeleton.RootTransform = new RootTransform(new Vector3(0f, 2f, 0f), Quaternion.Identity, Vector3.One);
     var skeletons = new SyntheticSkeletons();
@@ -175,7 +184,7 @@ static BoneQs[] ParentRelative(SyntheticSkeleton skeleton)
 
 // Turns the forearm, the hand and its tip about the elbow's own axis (as the reference pose defines it) until the
 // elbow is bent by the given angle; negative = the wrong way. The bones' rotations turn with them, as an animation's do.
-static void PoseElbow(SyntheticSkeleton skeleton, string side, float bendDegrees)
+static void PoseElbow(SyntheticSkeleton skeleton, string side, float bendDegrees, float rollDegrees = 0f)
 {
     int upper = skeleton.Index("arm_a" + side), fore = skeleton.Index("arm_b" + side), hand = skeleton.Index("hand" + side),
         tip = skeleton.Index("hand_end" + side);
@@ -186,10 +195,13 @@ static void PoseElbow(SyntheticSkeleton skeleton, string side, float bendDegrees
     var axis = Vector3.Normalize(Vector3.Cross(upperDir, fold));
     var referenceBend = MathF.Acos(Math.Clamp(Vector3.Dot(upperDir, foreDir), -1f, 1f));
     var turn = Quaternion.CreateFromAxisAngle(axis, bendDegrees * MathF.PI / 180f - referenceBend);
+    // The roll is about the turned forearm's own length: the bones keep their places and only their rotations roll.
+    var roll = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Transform(foreDir, turn)), rollDegrees * MathF.PI / 180f);
+    var rotation = Quaternion.Normalize(roll * turn);
     foreach (var bone in new[] { fore, hand, tip })
     {
         var position = pivot + Vector3.Transform(skeleton.ModelPosition(bone) - pivot, turn);
-        skeleton.Pose[bone] = new BoneQs { Translation = new Vector4(position, 0f), Rotation = turn, Scale = new Vector4(1f, 1f, 1f, 0f) };
+        skeleton.Pose[bone] = new BoneQs { Translation = new Vector4(position, 0f), Rotation = rotation, Scale = new Vector4(1f, 1f, 1f, 0f) };
     }
 }
 

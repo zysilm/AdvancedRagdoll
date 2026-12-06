@@ -1248,7 +1248,6 @@ public unsafe partial class Ragdoll
                     var toeHinge = IsToeBone(skeletonProfile, rb.Name);
                     Vector3 hingeAxisWorld;
                     Vector3 flexionDirectionWorld;
-                    var elbowFoldRidesParent = false;
                     if (bindPoseHingeFrames.TryGetValue(rb.Name, out var kneeBindFrame))
                     {
                         // Bind-pose-derived axis (see BuildBindPoseHingeFrames): pose-independent,
@@ -1258,20 +1257,6 @@ public unsafe partial class Ragdoll
                             Vector3.Transform(kneeBindFrame.AxisBoneLocal, boneWorldRot), Vector3.UnitX);
                         flexionDirectionWorld = NormalizeOrFallback(
                             Vector3.Transform(kneeBindFrame.FlexionBoneLocal, boneWorldRot), frame.Forward);
-                        // The elbow is the one hinge that reads the fold direction (its hyperextension wall
-                        // below), and that wall sits on the PARENT: the fold direction must ride the upper
-                        // arm. The bone-local one above rides the forearm, so it turns with the elbow's own
-                        // flexion: the wall then always started the same ~77 degrees from the forearm
-                        // whatever the real bend, and an elbow handed over bent could fold further but never
-                        // straighten (it stopped ~18 degrees short of the hand-off bend). Cross(axis, upper
-                        // arm) is the same direction in the reference pose (the axis there is
-                        // Cross(parent, fold)) and does not move when the forearm flexes about the axis.
-                        if (boneDef.AnatomicalRole == SkeletonBoneRole.Elbow || IsForearmBone(skeletonProfile, rb.Name))
-                        {
-                            flexionDirectionWorld = NormalizeOrFallback(
-                                Vector3.Cross(hingeAxisWorld, parentSegDir), flexionDirectionWorld);
-                            elbowFoldRidesParent = true;
-                        }
                     }
                     else if (toeHinge)
                     {
@@ -1287,6 +1272,19 @@ public unsafe partial class Ragdoll
                             boneDef.AnatomicalRole, parentSegDir, segDirWorld, childBodyRef.Pose.Orientation, frame.Forward);
                         flexionDirectionWorld = joints.ComputeHingeForward(
                             boneDef.AnatomicalRole, hingeAxisWorld, parentSegDir, segDirWorld, frame.Forward);
+                    }
+                    var elbowHinge = boneDef.AnatomicalRole == SkeletonBoneRole.Elbow || IsForearmBone(skeletonProfile, rb.Name);
+                    if (elbowHinge)
+                    {
+                        // An elbow bent at hand-off hinges in the plane it is bent in; the axis found above
+                        // is only its reference for a nearly straight arm (ResolveElbowHingeAxis). The fold
+                        // direction, which the hyperextension wall below is measured against, rides the
+                        // upper arm: Cross(axis, upper arm) does not move when the forearm turns about the
+                        // axis. A direction carried by the forearm does (the wall then started the same
+                        // ~77 degrees from the forearm whatever the bend, and the elbow could not open).
+                        hingeAxisWorld = joints.ResolveElbowHingeAxis(hingeAxisWorld, parentSegDir, segDirWorld);
+                        flexionDirectionWorld = NormalizeOrFallback(
+                            Vector3.Cross(hingeAxisWorld, parentSegDir), flexionDirectionWorld);
                     }
                     var hingeAxisLocalChild = NormalizeOrFallback(Vector3.Transform(
                         hingeAxisWorld, Quaternion.Inverse(childBodyRef.Pose.Orientation)), Vector3.UnitX);
@@ -1309,7 +1307,7 @@ public unsafe partial class Ragdoll
                     // ball-only; applying them here would soften knee hyperextension.
                     var passiveLimitSpring = new SpringSettings(RagdollTuning.LimitSpringFrequency, 1.5f);
 
-                    if (boneDef.AnatomicalRole == SkeletonBoneRole.Elbow || IsForearmBone(skeletonProfile, rb.Name))
+                    if (elbowHinge)
                     {
                         // The elbow is a two-coordinate joint in this one-bone forearm rig: flexion
                         // around the upper-arm hinge plus pronation/supination around the forearm.
@@ -1334,13 +1332,11 @@ public unsafe partial class Ragdoll
                         {
                             AxisLocalA = forearmLocalChild,
                             AxisLocalB = flexionLocalParent,
-                            // With the fold direction on the upper arm the wall is anatomical, and an
-                            // animation can hand an elbow over past it (a combat stance does, by up to
-                            // 60 degrees): the wall opens to hold the start pose, like every other limit
-                            // built from the reference pose (ContainStart).
-                            MaximumSwingAngle = elbowFoldRidesParent
-                                ? joints.ContainStart($"{rb.Name} extension", DegreesToRadians(95f), segDirWorld, flexionDirectionWorld)
-                                : DegreesToRadians(95f),
+                            // An elbow handed over bent starts inside the wall by construction (its bend
+                            // is flexion about the axis taken from it). A nearly straight one keeps its
+                            // reference axis, and an animation may pose it a few degrees past straight:
+                            // the wall opens to hold that start pose (ContainStart), never more.
+                            MaximumSwingAngle = joints.ContainStart($"{rb.Name} extension", DegreesToRadians(95f), segDirWorld, flexionDirectionWorld),
                             SpringSettings = passiveLimitSpring,
                         };
                         var extensionHandle = simulation.Solver.Add(rb.BodyHandle, parentHandle, extensionLimit);

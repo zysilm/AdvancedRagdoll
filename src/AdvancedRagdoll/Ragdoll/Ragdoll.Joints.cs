@@ -636,6 +636,53 @@ public unsafe partial class Ragdoll
             }
         }
 
+        // The hand-off bend from which an elbow's hinge axis starts to turn towards the plane the arm is bent
+        // in, and the bend from which it is that plane's. Over 970 hand-off elbows of 97 recordings the two
+        // axes agree within 2 degrees from a bend of 10 degrees on (within 4 from 6 to 10) wherever the pose is
+        // a plain flexion; under 6 degrees the bend plane is noise (up to 14 degrees off, and which side of
+        // straight the pose is on is the reference's to say).
+        private const float ElbowBendPlaneFrom = 6f * MathF.PI / 180f;
+        private const float ElbowBendPlaneFull = 15f * MathF.PI / 180f;
+
+        /// <summary>
+        /// The elbow's hinge axis: the normal of the plane the arm is bent in at hand-off,
+        /// Cross(upper arm, forearm), so the bend the body is handed over with is flexion about the axis and
+        /// the forearm can swing all the way to straight. <paramref name="referenceAxis"/> (from the reference
+        /// pose's hinge frame, or from the profile) is used for a nearly straight arm, whose bend has no
+        /// plane; between ElbowBendPlaneFrom and ElbowBendPlaneFull the axis turns from one to the other
+        /// about the forearm, so it is perpendicular to the forearm throughout and nothing snaps on the first
+        /// step.
+        ///
+        /// Neither bone's own frame can say where the axis is. An animation turns the forearm bone about
+        /// more than the hinge (pronation; a roll that belongs to the shoulder), so a reference axis carried
+        /// by the forearm is still perpendicular to the forearm but no longer to the upper arm: at 42 degrees
+        /// from it the forearm could only circle the upper arm, 48 degrees away, and never came closer. The
+        /// same axis carried by the upper arm left that forearm 45 degrees out of the hinge plane, to be
+        /// thrown into it on the first step.
+        /// </summary>
+        internal Vector3 ResolveElbowHingeAxis(Vector3 referenceAxis, Vector3 parentSegmentDir, Vector3 childSegmentDir)
+        {
+            var forearm = NormalizeOrFallback(childSegmentDir, Vector3.UnitY);
+            var upperArm = NormalizeOrFallback(parentSegmentDir, Vector3.UnitY);
+            var reference = NormalizeOrFallback(ProjectOntoPlane(referenceAxis, forearm), referenceAxis);
+
+            var planeNormal = Vector3.Cross(upperArm, forearm);
+            var bend = MathF.Atan2(planeNormal.Length(), Vector3.Dot(upperArm, forearm));
+            if (bend <= ElbowBendPlaneFrom || planeNormal.LengthSquared() < 1e-10f)
+                return reference;
+            var bendPlaneAxis = Vector3.Normalize(planeNormal);
+            if (bend >= ElbowBendPlaneFull)
+                return bendPlaneAxis;
+
+            // Both axes are perpendicular to the forearm: turn the reference towards the bend plane's about it.
+            var t = (bend - ElbowBendPlaneFrom) / (ElbowBendPlaneFull - ElbowBendPlaneFrom);
+            var weight = t * t * (3f - 2f * t);
+            var turn = MathF.Atan2(
+                Vector3.Dot(Vector3.Cross(reference, bendPlaneAxis), forearm), Vector3.Dot(reference, bendPlaneAxis));
+            return NormalizeOrFallback(
+                Vector3.Transform(reference, Quaternion.CreateFromAxisAngle(forearm, turn * weight)), reference);
+        }
+
         internal Vector3 ComputeProfileHingeAxis(SkeletonBoneRole role, Vector3 parentSegmentDir, Vector3 childSegmentDir, Quaternion childBodyRot, Vector3 anatomicalForward)
         {
             var childN = NormalizeOrFallback(childSegmentDir, Vector3.UnitY);
