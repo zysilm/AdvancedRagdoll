@@ -255,7 +255,7 @@ belongs to `SurfaceRuntime`, so the ragdoll hands it in.
 <!-- a6-7 -->
 | Component | File | Owns |
 | --- | --- | --- |
-| `JointModel` | `Ragdoll.Joints.cs` | the character's anatomical facing, the joint frames (bind-pose hinge frames, anatomical hinge axes and fold directions, ball twist references), the anatomical additions to a joint (fold stop, signed flexion limit, passive hinge rest, directional and kneecap-facing swing caps), the joint friction, the swing-limit stress monitors, each joint's motor and swing limit as built, and the brief joint release after a recoil or a landing |
+| `JointModel` | `Ragdoll.Joints.cs` | the character's anatomical facing, the joint frames (bind-pose hinge frames, anatomical hinge axes and fold directions, ball twist references), the anatomical additions to a joint (fold stop, signed flexion limit, the knee's passive rest, directional and kneecap-facing swing caps), the joint friction, the swing-limit stress monitors, each joint's motor and swing limit as built, and the brief joint release after a recoil or a landing |
 
 Since A6-7 the context also holds the target's entity id, whether the host runs the live hair on this ragdoll and the
 settle window (starting it, the target's liveness check and the character scale are context methods). Each joint's own

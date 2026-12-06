@@ -1412,7 +1412,8 @@ public unsafe partial class Ragdoll
                     }
 
                     // Tier C — the anatomical flexion range of this hinge (knee/elbow; a no-op for the toe,
-                    // whose SwingMinLimit/HasPassiveHingeRest both default to "off"): with the
+                    // whose SwingMinLimit defaults to "off"; the passive rest below is the knee's alone,
+                    // see HasPassiveHingeRest): with the
                     // RagdollAnatomicalRom Advanced Filter on it is the fold-stop's cap. The signed interval
                     // about the hinge axis (which side is flexion, where hyperextension stops) is the joint's
                     // own limit above, always on.

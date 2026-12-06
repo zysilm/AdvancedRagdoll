@@ -799,6 +799,10 @@ public unsafe partial class Ragdoll
                 log.Info($"[Ragdoll Constraint] '{boneDef.Name}' fold stop: initBend={initBendAngle * 180f / MathF.PI:F1}° limit={foldStopMaxAngle * 180f / MathF.PI:F1}°");
         }
 
+        /// <summary>
+        /// The knee's passive rest: a servo about the hinge axis that pulls the joint towards its rest
+        /// angle (straight). A no-op for every other joint, the elbow included (HasPassiveHingeRest).
+        /// </summary>
         internal void AddAnatomicalHingeRestBias(
             BodyHandle childHandle,
             BodyHandle parentHandle,

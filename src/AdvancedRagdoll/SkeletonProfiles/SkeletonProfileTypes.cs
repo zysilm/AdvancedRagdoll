@@ -82,8 +82,12 @@ public sealed record SkeletonBoneDefinition
     public float Mass { get; init; }
     public float SwingLimit { get; init; }
     public float? SwingMinLimit { get; init; }
+    /// <summary>The knee's passive rest angle (a servo pulls the knee towards it); null means straight. Read for
+    /// knees only: no other joint has a passive rest, the elbow included.</summary>
     public float? HingeRestAngle { get; init; }
+    /// <summary>The spring frequency of the knee's passive rest; null or 0 means the default. Knees only.</summary>
     public float? HingeRestSpringFreq { get; init; }
+    /// <summary>The torque budget of the knee's passive rest; null or 0 means the default. Knees only.</summary>
     public float? HingeRestMaxForce { get; init; }
     public int JointType { get; init; }
     public float TwistMinAngle { get; init; }

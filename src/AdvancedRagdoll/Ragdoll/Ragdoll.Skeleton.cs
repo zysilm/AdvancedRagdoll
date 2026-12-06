@@ -765,9 +765,8 @@ public unsafe partial class Ragdoll
         bone.SwingMinLimit ??= DefaultSwingMinLimit(skeletonProfile, (SkeletonBoneRole)bone.AnatomicalRole, bone.Name);
         bone.HingeRestAngle ??= DefaultHingeRestAngle(skeletonProfile, (SkeletonBoneRole)bone.AnatomicalRole, bone.Name);
         // 0 counts as "unset" for the rest spring, not "disabled": the built-in profiles store 0
-        // for every bone, so treating it as null lets knee/elbow inherit the firm default (the
-        // master toggle, not a per-bone 0, is what turns the feature off). Non-hinge bones keep 0
-        // because their default is 0.
+        // for every bone, so treating it as null lets the knee inherit the firm default. Every
+        // other bone keeps 0 because its default is 0 (see HasPassiveHingeRest).
         if ((bone.HingeRestSpringFreq ?? 0f) <= 0f)
             bone.HingeRestSpringFreq = DefaultHingeRestSpringFreq(skeletonProfile, (SkeletonBoneRole)bone.AnatomicalRole, bone.Name);
         if ((bone.HingeRestMaxForce ?? 0f) <= 0f)
@@ -846,35 +845,33 @@ public unsafe partial class Ragdoll
         return 0f;
     }
 
-    // Knee/elbow passive-rest defaults sit well below the slider maxima on purpose. The spring
-    // competes against joint friction and ground contact, so it wants to be firm — but the maxima
-    // (30 Hz / 500 N) are a divergence hazard: a spring that stiff fighting the grab servo over a
-    // knee blew the solver up to NaN in testing. 10 Hz / 200 N is far stronger than the old
-    // 3.5 / 50 (enough to straighten a supine knee) with headroom before instability. Only active
-    // while RagdollAnatomicalHingeRestBias is on.
+    // The knee's passive-rest defaults sit well below what the spring could be given, on purpose. The
+    // spring competes against joint friction and ground contact, so it wants to be firm — but 30 Hz /
+    // 500 is a divergence hazard: a spring that stiff fighting the grab servo over a knee blew the
+    // solver up to NaN in testing. 10 Hz / 200 is enough to straighten a supine knee, with headroom
+    // before instability. Always on for a knee; there is no switch. No other joint has one
+    // (HasPassiveHingeRest).
     private static float DefaultHingeRestSpringFreq(SkeletonProfile skeletonProfile, SkeletonBoneRole role, string name)
     {
-        if (role == SkeletonBoneRole.Knee || IsShinBone(skeletonProfile, name))
-            return 10.0f;
-        if (role == SkeletonBoneRole.Elbow || IsForearmBone(skeletonProfile, name))
-            return 10.0f;
-        return 0f;
+        return HasPassiveHingeRest(skeletonProfile, role, name) ? 10.0f : 0f;
     }
 
     private static float DefaultHingeRestMaxForce(SkeletonProfile skeletonProfile, SkeletonBoneRole role, string name)
     {
-        if (role == SkeletonBoneRole.Knee || IsShinBone(skeletonProfile, name))
-            return 200.0f;
-        if (role == SkeletonBoneRole.Elbow || IsForearmBone(skeletonProfile, name))
-            return 200.0f;
-        return 0f;
+        return HasPassiveHingeRest(skeletonProfile, role, name) ? 200.0f : 0f;
     }
 
+    /// <summary>
+    /// Whether a joint has the passive rest: a servo that pulls the hinge towards its rest angle
+    /// (straight). Knees only. An elbow has none: with a torque budget far above the forearm's own
+    /// weight the servo made the whole arm one rod — a bent elbow was straight a third of a second
+    /// after the hand-off and stayed straight while the body was carried or swung. A dead elbow has
+    /// no torque of its own; its range is its limits (extension wall, fold stop), and gravity,
+    /// contact and joint friction decide the angle inside it.
+    /// </summary>
     private static bool HasPassiveHingeRest(SkeletonProfile skeletonProfile, SkeletonBoneRole role, string name)
     {
-        return role == SkeletonBoneRole.Knee || role == SkeletonBoneRole.Elbow ||
-               IsShinBone(skeletonProfile, name) ||
-               IsForearmBone(skeletonProfile, name);
+        return role == SkeletonBoneRole.Knee || IsShinBone(skeletonProfile, name);
     }
 
     /// <summary>

@@ -7,8 +7,12 @@
 //      the forearm instead of the upper arm, the hyperextension wall sat about 17 degrees below the hand-off bend,
 //      whatever it was, and the elbow stopped there.)
 //   2. Handed over bent 30 degrees the wrong way: the wall opens to hold that pose, so the first physics frame does not
-//      throw the forearm back toward the wall (it moves 8 degrees under the grab and gravity; 15 with the wall left
-//      at its anatomical place), and the arm still hangs straight afterwards.
+//      throw the forearm back toward the wall (it does not move; 6 degrees with the wall left at its anatomical
+//      place), and the arm still hangs straight afterwards.
+//   3. Handed over in the reference pose and swung: the hand that holds the chest moves it half a metre forward and
+//      back, once every two seconds. A dead elbow has no torque of its own, so the forearm must lag and lead the upper
+//      arm: each elbow must flex past 20 degrees at some point of the swing. (With a servo pulling the elbow
+//      straight, as the knee has, the arm swung as one rod and neither elbow passed 10 degrees.)
 // Run: dotnet run -c Release
 using System;
 using System.Collections.Immutable;
@@ -25,7 +29,9 @@ var profile = WithElbowHingeFrames(GoldenHumanoid.Profile);
 var failures = 0;
 
 failures += Run("bent 90", handOffBend: 90f, maxEndBend: 10f, maxFirstFrameMove: float.PositiveInfinity);
-failures += Run("bent 30 the wrong way", handOffBend: -30f, maxEndBend: 10f, maxFirstFrameMove: 12f);
+failures += Run("bent 30 the wrong way", handOffBend: -30f, maxEndBend: 10f, maxFirstFrameMove: 3f);
+
+failures += RunSwing("held and swung", minPeakBend: 20f);
 
 Console.WriteLine(failures == 0 ? "PASS" : $"FAILED ({failures})");
 return failures == 0 ? 0 : 1;
@@ -80,6 +86,65 @@ int Run(string name, float handOffBend, float maxEndBend, float maxFirstFrameMov
     Console.WriteLine($"{(failed ? "FAIL" : "ok  ")} {name}: {physicsFrames} physics frames; the more bent elbow ended at {endBend:F1} degrees " +
                       $"(must end under {maxEndBend:F0}); the first frame moved it {firstFrameMove:F1} degrees" +
                       $"{(float.IsFinite(maxFirstFrameMove) ? $" (must stay under {maxFirstFrameMove:F0})" : "")}");
+    if (failed)
+        foreach (var line in output.Problems) Console.WriteLine("  " + line);
+    return failed ? 1 : 0;
+}
+
+int RunSwing(string name, float minPeakBend)
+{
+    var output = new Output();
+    var skeleton = GoldenHumanoid.Skeleton(Actor, Stance.NarrowStraight);
+    skeleton.Reference = ParentRelative(skeleton);
+    skeleton.RootTransform = new RootTransform(new Vector3(0f, 2f, 0f), Quaternion.Identity, Vector3.One);
+    var skeletons = new SyntheticSkeletons();
+    skeletons.ByActor[Actor] = skeleton;
+    var clock = new ManualClock();
+    using var ragdoll = new Ragdoll(new RagdollHostServices
+    {
+        Skeletons = skeletons,
+        World = new SyntheticWorld((_, _) => 0f),
+        Actors = new SyntheticActors(skeletons),
+        Colliders = new SyntheticColliders(output),
+        Settings = new SyntheticSettings(),
+        Log = new OutputLog(output),
+        Clock = clock,
+        Random = new SeededRandom(output, 5),
+        Scheduler = new InlineScheduler(),
+        Build = new RagdollBuildInfo(false, true, "elbow-hinge"),
+    }, NoCollapseProfiles.Instance, profile);
+    ragdoll.Activate(Actor, 0.05f, RagdollTriggerMode.FixedDelay);
+
+    const int SettleFrames = 120, SwingFrames = 360;
+    int? grab = null;
+    var held = Vector3.Zero;
+    var physicsFrames = 0;
+    float peakLeft = 0f, peakRight = 0f;
+    for (var frame = 0; frame < 600 && physicsFrames < SettleFrames + SwingFrames; frame++)
+    {
+        clock.Now += (long)MathF.Round(clock.Frequency / 60f);
+        if (ragdoll.IsSimulationReady && grab == null && ragdoll.GetBodyWorldPosition("spine_c") is { } chest)
+        {
+            held = chest;
+            grab = ragdoll.CreateGrabConstraint("spine_c", chest);
+        }
+        if (grab != null && physicsFrames > SettleFrames)
+            ragdoll.UpdateGrabTarget(grab.Value,
+                held + new Vector3(0f, 0f, 0.5f * MathF.Sin((physicsFrames - SettleFrames) / 60f * MathF.PI)));
+        ragdoll.OnRenderFrame();
+        if (!ragdoll.IsSimulationReady || grab == null)
+            continue;
+        if (physicsFrames > SettleFrames)
+        {
+            peakLeft = MathF.Max(peakLeft, Bend(ragdoll, "_l"));
+            peakRight = MathF.Max(peakRight, Bend(ragdoll, "_r"));
+        }
+        physicsFrames++;
+    }
+
+    var failed = !(physicsFrames == SettleFrames + SwingFrames) || !(MathF.Min(peakLeft, peakRight) > minPeakBend);
+    Console.WriteLine($"{(failed ? "FAIL" : "ok  ")} {name}: {physicsFrames} physics frames; while the chest swung the elbows flexed to " +
+                      $"{peakLeft:F1} (left) and {peakRight:F1} (right) degrees at most (each must pass {minPeakBend:F0})");
     if (failed)
         foreach (var line in output.Problems) Console.WriteLine("  " + line);
     return failed ? 1 : 0;

@@ -22,9 +22,10 @@ internal class RagdollBoneConfig
     public float Mass { get; set; }
     public float SwingLimit { get; set; }
     public float? SwingMinLimit { get; set; } // hinge-only lower bound; null means migrate/default
-    public float? HingeRestAngle { get; set; } // hinge-only passive rest target; null disables/defaults
-    public float? HingeRestSpringFreq { get; set; }
-    public float? HingeRestMaxForce { get; set; }
+    // The knee's passive rest (a servo towards the rest angle); read for knees only, ignored on every other joint.
+    public float? HingeRestAngle { get; set; } // rest target; null means the default (straight)
+    public float? HingeRestSpringFreq { get; set; } // null or 0 means the default
+    public float? HingeRestMaxForce { get; set; } // null or 0 means the default
     public int JointType { get; set; } // 0=Ball, 1=Hinge
     public float TwistMinAngle { get; set; }
     public float TwistMaxAngle { get; set; }
