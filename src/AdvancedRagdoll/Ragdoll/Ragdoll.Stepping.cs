@@ -14,6 +14,7 @@ public unsafe partial class Ragdoll
 {
     private void OnRenderFrameCore()
     {
+        characterLoadFrame++; // the load correction's frame (Ragdoll.CharacterLoad.cs)
         try
         {
             // The settings for this frame (and for everything until the next frame starts).
@@ -168,6 +169,7 @@ public unsafe partial class Ragdoll
     private void StepAndApply(float dt)
     {
         if (simulation == null) return;
+        lastFrameDt = dt;
 
         var skel = BeginStepFrame(dt);
         if (skel == null) return;
@@ -459,6 +461,18 @@ public unsafe partial class Ragdoll
                 var npcSkelRot = npcRoot.Rotation;
                 var npcVisualScale = GetCharacterScale(npcState.NpcAddress, ns);
                 RescaleNpcBoneCollision(ref npcState, CollisionScale(npcVisualScale));
+                // The character moving or turning as a whole: smoothed, read by UpdatePieceSupport below.
+                if (npcState.HasSupportRoot && dt > 0f)
+                {
+                    var travel = npcSkelPos - npcState.SupportRoot;
+                    var rootSpeed = new Vector2(travel.X, travel.Z).Length() / dt;
+                    var yawRate = 2f * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(Quaternion.Normalize(npcSkelRot), npcState.SupportRotation)), 0f, 1f)) / dt;
+                    var moving = rootSpeed > CharacterMovingSpeed || yawRate > CharacterMovingYawRate ? 1f : 0f;
+                    npcState.Moving += (moving - npcState.Moving) * (1f - MathF.Exp(-dt / SupportBlendTime));
+                }
+                npcState.SupportRoot = npcSkelPos;
+                npcState.SupportRotation = Quaternion.Normalize(npcSkelRot);
+                npcState.HasSupportRoot = true;
                 npcState.TraversalSampleRoot = npcSkelPos;
                 npcState.HasTraversalSampleRoot = true;
 
@@ -558,8 +572,8 @@ public unsafe partial class Ragdoll
                     var strikeMotionValid = strikeTravel.LengthSquared() <=
                                             MathF.Pow(MathF.Max(2f, CollisionScale(npcVisualScale) * 2f), 2f);
                     MoveNpcBoneKinematic(ref bs, shapeCenter, capsuleRot, dt, soften: !(bs.IsMeshPiece && npcState.RagdollDriven));
-                    if (bs.IsMeshPiece)
-                        UpdatePieceSupport(ref bs, npcState.RagdollDriven);
+                    // Capsules and mesh pieces alike: a still collider is a support (the contact material, Ragdoll.cs).
+                    UpdatePieceSupport(ref bs, npcState.RagdollDriven, npcState.Moving, dt);
                     npcState.BoneStatics[b] = bs;
                     var collisionScale = bs.AppliedCollisionScale > 0f ? bs.AppliedCollisionScale : 1f;
                     var boneReach = Vector3.Distance(capsuleCenter, npcRootPos) +

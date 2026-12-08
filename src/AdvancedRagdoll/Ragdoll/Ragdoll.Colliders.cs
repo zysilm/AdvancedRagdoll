@@ -31,7 +31,9 @@ public unsafe partial class Ragdoll
         public float BaseRadius;        // unscaled capsule radius (a mesh piece: the radius around its bone that holds it)
         public bool IsMeshPiece;        // the bone's rendered surface, posed by the bone itself
         public int Triangles;           // a mesh piece's collision faces
-        public bool Support;            // a mesh piece currently given the ground's contact material
+        public bool Support;            // still enough to be a support (hysteresis on its speed)
+        public float SupportWeight;     // how much the narrow phase treats it as a support (0..1, blended in time)
+        public bool SupportSettled;     // its weight has been set once (the first is not blended in)
         // A mesh piece is driven by velocity, one fixed step at a time (CharacterColliders.SyncMeshPieces): where its
         // bone is this frame, and whether the velocity that takes it there is capped (an animated character).
         public Vector3 TargetPosition;
@@ -44,6 +46,11 @@ public unsafe partial class Ragdoll
         public Vector3 PreviousPosition;
         public Quaternion PreviousOrientation;
         public bool HasPreviousPose;
+        // The pose the previous frame drove this body to: its velocity is measured from here, while the wake anchor
+        // above (PreviousPosition) only advances beyond the deadband.
+        public Vector3 LastTargetPosition;
+        public Quaternion LastTargetOrientation;
+        public bool HasLastTarget;
         public float AppliedCollisionScale;
     }
 
@@ -106,6 +113,9 @@ public unsafe partial class Ragdoll
         public Vector3 PreviousPosition;
         public Quaternion PreviousOrientation;
         public bool HasPreviousPose;
+        public Vector3 LastTargetPosition;
+        public Quaternion LastTargetOrientation;
+        public bool HasLastTarget;
         public float AppliedCollisionScale;
         // Root transform that produced the currently stored proxy poses. Traversal queries run
         // from Framework.Update while proxy poses are refreshed from the render hook, so the live
@@ -126,6 +136,12 @@ public unsafe partial class Ragdoll
         // How far from its root this character's collision has been seen to reach (metres, the
         // largest over the frames it was tracked). 0 until it has been tracked once.
         public float Reach;
+        // The character moving or turning as a whole (0..1, smoothed): its colliders stop being supports, so a corpse
+        // lying on it comes off on the low-friction material instead of being carried (tests/CorpseOnEnemy).
+        public float Moving;
+        public Vector3 SupportRoot;
+        public Quaternion SupportRotation;
+        public bool HasSupportRoot;
         public TypedIndex FallbackShapeIndex;
         public float FallbackBaseRadius;
         public float FallbackBaseLength;
@@ -279,6 +295,7 @@ public unsafe partial class Ragdoll
                 IsMeshPiece = true,
                 Triangles = part.Local.Indices.Length / 3,
                 Support = board != null,
+                SupportWeight = board != null ? 1f : 0f,
                 BoneName = part.Name,
                 PreviousPosition = origin,
                 PreviousOrientation = rotation,
@@ -310,14 +327,29 @@ public unsafe partial class Ragdoll
     private const float PieceSupportEnterSpeed = 0.25f;
     private const float PieceSupportLeaveSpeed = 0.5f;
 
-    /// <summary>After a mesh piece moved: whether the narrow phase treats it as ground (docs/MESH_COLLIDERS.md §3.4).</summary>
-    private void UpdatePieceSupport(ref NpcBoneStatic piece, bool ragdollDriven)
+    // How fast a collider's support weight follows its target (s): a collider changing between still and moving changes
+    // material over this, not in one step.
+    private const float SupportBlendTime = 0.15f;
+    // A character whose root moves or turns faster than this is moving as a whole (m/s, rad/s).
+    private const float CharacterMovingSpeed = 0.3f;
+    private const float CharacterMovingYawRate = 0.35f;
+
+    /// <summary>After a collider moved: how much the narrow phase treats it as a support, the ground's material
+    /// (docs/MESH_COLLIDERS.md §3.4). Still (its own speed, with hysteresis) and its character not moving as a whole, or
+    /// driven by a ragdoll; blended in time.</summary>
+    private void UpdatePieceSupport(ref NpcBoneStatic piece, bool ragdollDriven, float characterMoving, float dt)
     {
         var speed = piece.TargetSpeed;
-        var support = ragdollDriven || (piece.Support ? speed < PieceSupportLeaveSpeed : speed < PieceSupportEnterSpeed);
-        if (support == piece.Support) return;
-        piece.Support = support;
-        characterColliders.SetPieceSupport(piece.Handle.Value, support);
+        piece.Support = ragdollDriven || (piece.Support ? speed < PieceSupportLeaveSpeed : speed < PieceSupportEnterSpeed);
+        var target = ragdollDriven ? 1f : piece.Support ? 1f - characterMoving : 0f;
+        var weight = dt > 0f && piece.SupportSettled
+            ? piece.SupportWeight + (target - piece.SupportWeight) * (1f - MathF.Exp(-dt / SupportBlendTime))
+            : target;
+        piece.SupportSettled = true;
+        if (MathF.Abs(target - weight) < 0.01f) weight = target;
+        if (weight == piece.SupportWeight) return;
+        piece.SupportWeight = weight;
+        characterColliders.SetPieceSupport(piece.Handle.Value, weight);
     }
 
     /// <summary>
@@ -551,20 +583,21 @@ public unsafe partial class Ragdoll
         // ground's contact material and every other piece the soft material of a walking character
         // (docs/MESH_COLLIDERS.md §3.4). Changed only between steps.
         private readonly HashSet<int> meshPieceBodyHandles = new();
-        private readonly HashSet<int> supportPieceBodyHandles = new();
+        // How much each still collider is a support right now (0..1; absent = 0): blended in time (UpdatePieceSupport).
+        private readonly Dictionary<int, float> supportWeights = new();
         internal HashSet<int> MeshPieceBodyHandles => meshPieceBodyHandles;
-        internal HashSet<int> SupportPieceBodyHandles => supportPieceBodyHandles;
+        internal Dictionary<int, float> SupportWeights => supportWeights;
 
         internal void AddMeshPiece(int bodyHandle, bool support)
         {
             meshPieceBodyHandles.Add(bodyHandle);
-            if (support) supportPieceBodyHandles.Add(bodyHandle);
+            if (support) supportWeights[bodyHandle] = 1f;
         }
 
-        internal void SetPieceSupport(int bodyHandle, bool support)
+        internal void SetPieceSupport(int bodyHandle, float weight)
         {
-            if (support) supportPieceBodyHandles.Add(bodyHandle);
-            else supportPieceBodyHandles.Remove(bodyHandle);
+            if (weight > 0f) supportWeights[bodyHandle] = weight;
+            else supportWeights.Remove(bodyHandle);
         }
 
         /// <summary>A new collider: its kinematic body (the narrow phase's soft NPC material), then its state.</summary>
@@ -930,7 +963,8 @@ public unsafe partial class Ragdoll
             targetPosition = ParkingSpot(targetPosition, handle.Value);
             var body = simulation.Bodies.GetBodyReference(handle);
             if (MoveKinematicBody(body, targetPosition, targetOrientation,
-                    ref state.PreviousPosition, ref state.PreviousOrientation, ref state.HasPreviousPose, dt))
+                    ref state.PreviousPosition, ref state.PreviousOrientation, ref state.HasPreviousPose,
+                    ref state.LastTargetPosition, ref state.LastTargetOrientation, ref state.HasLastTarget, dt))
             {
                 SoftenNpcTraversalKinematicVelocity(body);
                 NoteNpcColliderMoved(targetPosition);
@@ -979,11 +1013,16 @@ public unsafe partial class Ragdoll
                 return;
             }
             targetPosition = ParkingSpot(targetPosition, bone.Handle.Value);
+            targetOrientation = Quaternion.Normalize(targetOrientation);
             var body = simulation.Bodies.GetBodyReference(bone.Handle);
-            if (MoveKinematicBody(body, targetPosition, targetOrientation,
-                    ref bone.PreviousPosition, ref bone.PreviousOrientation, ref bone.HasPreviousPose, dt))
+            var moved = MoveKinematicBody(body, targetPosition, targetOrientation,
+                ref bone.PreviousPosition, ref bone.PreviousOrientation, ref bone.HasPreviousPose,
+                ref bone.LastTargetPosition, ref bone.LastTargetOrientation, ref bone.HasLastTarget, dt);
+            // How fast the bone itself moves (before the cap): whether it is a support (UpdatePieceSupport).
+            bone.TargetSpeed = body.Velocity.Linear.Length();
+            if (soften) SoftenNpcTraversalKinematicVelocity(body);
+            if (moved)
             {
-                if (soften) SoftenNpcTraversalKinematicVelocity(body);
                 var scale = bone.AppliedCollisionScale > 0f ? bone.AppliedCollisionScale : 1f;
                 NoteNpcColliderMoved(targetPosition, (bone.BaseHalfLength + bone.BaseRadius) * scale);
             }
@@ -1156,49 +1195,46 @@ public unsafe partial class Ragdoll
         /// </summary>
         private const float KinematicTeleportSpeed = 60f; // m/s
 
-        // Movement deadband for kinematic drives. Below these, a collider is "not moving": pose
-        // snaps but velocity stays zero and the body is not woken — an idle NPC's breathing sway
-        // stops pumping energy into everything it touches, which is what let the corpse island
-        // finish its sleep countdown. The previous pose is deliberately NOT advanced inside the
-        // band, so a slow creep accumulates against the anchor and eventually registers as real
-        // motion instead of hiding under the band one frame at a time.
+        // Movement deadband for kinematic drives. It decides WAKING only: a collider that has not moved more than this
+        // from its anchor since it last woke the corpse does not wake it (and does not count as moving near it), so an
+        // idle NPC's breathing does not hold a settled corpse awake forever. The anchor is deliberately NOT advanced
+        // inside the band, so a slow creep accumulates and eventually registers as real motion.
+        //
+        // The velocity is not part of the band: it is always the motion since the previous frame's pose. Zeroing it
+        // inside the band (as before) made a breathing collider move into what rests on it with no velocity, every
+        // frame, and then hand over the whole accumulated millimetre as one frame's velocity when it left the band: a
+        // burst every few frames into an awake corpse (tests/CorpseOnEnemy).
         private const float KinematicDeadbandPosSq = 1e-6f;              // (1 mm)²
         private const float KinematicDeadbandOrientationDot = 0.9999875f; // ≈0.6° of rotation
 
         /// <summary>Returns true when the body actually moved (beyond the deadband) this call.</summary>
         private static bool MoveKinematicBody(BodyReference body, Vector3 targetPosition, Quaternion targetOrientation,
-            ref Vector3 previousPosition, ref Quaternion previousOrientation, ref bool hasPreviousPose, float dt)
+            ref Vector3 previousPosition, ref Quaternion previousOrientation, ref bool hasPreviousPose,
+            ref Vector3 lastTargetPosition, ref Quaternion lastTargetOrientation, ref bool hasLastTarget, float dt)
         {
             targetOrientation = Quaternion.Normalize(targetOrientation);
 
-            if (hasPreviousPose && dt > 1e-5f &&
-                Vector3.DistanceSquared(targetPosition, previousPosition) < KinematicDeadbandPosSq &&
-                MathF.Abs(Quaternion.Dot(targetOrientation, previousOrientation)) > KinematicDeadbandOrientationDot)
-            {
-                body.Pose.Position = targetPosition;
-                body.Pose.Orientation = targetOrientation;
-                body.Velocity.Linear = Vector3.Zero;
-                body.Velocity.Angular = Vector3.Zero;
-                // Awake untouched, anchor pose untouched (see the deadband comment above).
-                return false;
-            }
-
-            var teleported = hasPreviousPose && dt > 1e-5f &&
-                             Vector3.Distance(targetPosition, previousPosition) > KinematicTeleportSpeed * dt;
-
-            var linearVelocity = hasPreviousPose && !teleported && dt > 1e-5f
-                ? (targetPosition - previousPosition) / dt
-                : Vector3.Zero;
-            var angularVelocity = hasPreviousPose && !teleported && dt > 1e-5f
-                ? AngularVelocityFromQuats(previousOrientation, targetOrientation, dt)
+            var measured = hasLastTarget && dt > 1e-5f;
+            var teleported = measured && Vector3.Distance(targetPosition, lastTargetPosition) > KinematicTeleportSpeed * dt;
+            var linearVelocity = measured && !teleported ? (targetPosition - lastTargetPosition) / dt : Vector3.Zero;
+            var angularVelocity = measured && !teleported
+                ? AngularVelocityFromQuats(lastTargetOrientation, targetOrientation, dt)
                 : Vector3.Zero;
 
             body.Pose.Position = targetPosition;
             body.Pose.Orientation = targetOrientation;
             body.Velocity.Linear = linearVelocity;
             body.Velocity.Angular = angularVelocity;
-            body.Awake = true;
+            lastTargetPosition = targetPosition;
+            lastTargetOrientation = targetOrientation;
+            hasLastTarget = true;
 
+            if (!teleported && hasPreviousPose && dt > 1e-5f &&
+                Vector3.DistanceSquared(targetPosition, previousPosition) < KinematicDeadbandPosSq &&
+                MathF.Abs(Quaternion.Dot(targetOrientation, previousOrientation)) > KinematicDeadbandOrientationDot)
+                return false; // Awake untouched, anchor untouched (see the deadband comment above).
+
+            body.Awake = true;
             previousPosition = targetPosition;
             previousOrientation = targetOrientation;
             hasPreviousPose = true;
@@ -1271,7 +1307,7 @@ public unsafe partial class Ragdoll
             npcCollisionKinematicBodyHandles.Clear();
             npcTraversalGhostKinematicBodyHandles.Clear();
             meshPieceBodyHandles.Clear();
-            supportPieceBodyHandles.Clear();
+            supportWeights.Clear();
         }
 
         /// <summary>Simulation teardown: the colliders of the other characters.</summary>

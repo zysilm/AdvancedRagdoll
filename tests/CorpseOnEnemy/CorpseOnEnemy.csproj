@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A corpse ragdoll dropped onto a living, animated character, measured offline (tests the contact with a living
+       character's colliders and the load correction, Ragdoll.CharacterLoad.cs).
+       Compiles every library source file and drives Ragdoll through its internal host interfaces; the enemies'
+       skeletons (and, for exact character collision, their models) are read from the installed game with Lumina.
+       Run: dotnet run -c Release (options in Program.cs); prints tables, not a pass/fail gate. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The plugin checkout whose files are compiled in below (override with -p:PluginDir=...). -->
+    <PluginDir Condition="'$(PluginDir)' == ''">../../../../FFXIV-CombatSimulator</PluginDir>
+    <NoWarn>$(NoWarn);CS8618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS0168;CS0169;CS0219;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BepuPhysics" Version="2.5.0-beta.22" />
+    <PackageReference Include="Lumina" Version="7.6.0" />
+    <Compile Include="../../src/AdvancedRagdoll/**/*.cs" Exclude="../../src/AdvancedRagdoll/bin/**;../../src/AdvancedRagdoll/obj/**" Link="Production/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../ContactGolden/Host.cs" Link="Fixtures/ContactHost.cs" />
+    <!-- The plugin's FFXIV humanoid profile (the player's corpse and a humanoid enemy are built with it in the game),
+         its model-geometry container and its rendered-geometry decoder (the exact character collision capture). -->
+    <Compile Include="$(PluginDir)/CombatSimulator/Animation/FfxivHumanoidProfile.cs" Link="Plugin/FfxivHumanoidProfile.cs" />
+    <Compile Include="$(PluginDir)/CombatSimulator/Animation/ModelGeometryData.cs" Link="Plugin/ModelGeometryData.cs" />
+    <Compile Include="$(PluginDir)/CombatSimulator/Animation/RenderedGeometryDecoder.cs" Link="Plugin/RenderedGeometryDecoder.cs" />
+    <!-- The .sklb reference-pose reader of the plugin's hull-fit test (no Havok needed). -->
+    <Compile Include="$(PluginDir)/Tests/RagdollHullFit/Skeleton.cs" Link="Plugin/Skeleton.cs" />
+  </ItemGroup>
+</Project>

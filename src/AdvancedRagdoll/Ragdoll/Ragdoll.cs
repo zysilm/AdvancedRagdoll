@@ -369,7 +369,7 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     // Exact character collision (docs/MESH_COLLIDERS.md §3.4): other characters' rendered surfaces, one kinematic
     // triangle mesh per bone, and those of them that are a support surface right now (the ground's material).
     public HashSet<int>? MeshPieceBodies;
-    public HashSet<int>? SupportPieceBodies;
+    public Dictionary<int, float>? SupportWeights;
     public HashSet<int>? NpcTraversalGhostKinematicBodies;
     public HashSet<int>? NpcTraversalDynamicBodies;
     public HashSet<int>? RestrictedStatics;
@@ -574,18 +574,12 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
             // Another character's rendered surface. A support surface (a character driven by a ragdoll, or a still
             // piece of an animated one) is the ground: same material as the exact ground. A moving piece of an
             // animated character keeps the soft material of a walking character below. Either way the overlap the
-            // pair started with is allowed and only kept from getting deeper (a rider's legs round a saddle).
-            if (support)
-            {
-                pairMaterial.MaximumRecoveryVelocity = 2f;
-                pairMaterial.SpringSettings = new SpringSettings(30, 1);
-            }
-            else
-            {
-                pairMaterial.MaximumRecoveryVelocity = 0.12f;
-                pairMaterial.FrictionCoefficient = MathF.Min(Friction, 0.28f);
-                pairMaterial.SpringSettings = new SpringSettings(8, 3);
-            }
+            // pair started with is allowed and only kept from getting deeper (a rider's legs round a saddle). Between
+            // the two the materials are blended by the piece's support weight (it changes over SupportBlendTime).
+            var soft = MathF.Min(Friction, SoftFrictionCap);
+            pairMaterial.FrictionCoefficient = soft + (Friction - soft) * support;
+            pairMaterial.MaximumRecoveryVelocity = SoftRecovery + (SupportRecovery - SoftRecovery) * support;
+            pairMaterial.SpringSettings = new SpringSettings(8f + (30f - 8f) * support, 3f + (1f - 3f) * support);
             StartOverlap?.Apply(pair.A.BodyHandle.Value, pair.B.BodyHandle.Value, ref manifold);
         }
         else if (IsNpcCollisionKinematicContact(pair))
@@ -595,9 +589,17 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
             // Traversal lifts the actor root onto the corpse, so this contact only needs to carry
             // and softly deform the body: low friction avoids dragging, while slow overdamped
             // recovery preserves a visible step/weight response without energetic bounce.
-            pairMaterial.MaximumRecoveryVelocity = 0.12f;
-            pairMaterial.FrictionCoefficient = MathF.Min(Friction, 0.28f);
-            pairMaterial.SpringSettings = new SpringSettings(8, 3);
+            //
+            // A collider that is (nearly) still and holds the corpse up is a support instead (the corpse lies on an
+            // idling character): the ground's material, or the corpse slides off a breathing back with the soft
+            // material's friction. Blended by how much the contact holds the corpse up (SupportWeight), so a contact
+            // turning from below to the side changes material gradually; a walking collider (above the support speed,
+            // with hysteresis, CharacterColliders) is never a support, so a walking enemy still does not drag a corpse.
+            var w = SupportWeight(pair, ref manifold);
+            var soft = MathF.Min(Friction, SoftFrictionCap);
+            pairMaterial.FrictionCoefficient = soft + (Friction - soft) * w;
+            pairMaterial.MaximumRecoveryVelocity = SoftRecovery + (SupportRecovery - SoftRecovery) * w;
+            pairMaterial.SpringSettings = new SpringSettings(8f + (30f - 8f) * w, 3f + (1f - 3f) * w);
         }
         else if (IsNpcTraversalDynamicContact(pair))
         {
@@ -655,15 +657,44 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
            ((pair.A.Mobility == CollidableMobility.Kinematic && SoftKinematicBodies.Contains(pair.A.BodyHandle.Value)) ||
             (pair.B.Mobility == CollidableMobility.Kinematic && SoftKinematicBodies.Contains(pair.B.BodyHandle.Value)));
 
-    private bool IsMeshPieceContact(CollidablePair pair, out bool support)
+    // The soft material of an animated character's collider (one walking into the corpse): low friction so it does not
+    // drag the corpse, slow recovery so it deforms the corpse softly instead of kicking it.
+    private const float SoftFrictionCap = 0.28f;
+    private const float SoftRecovery = 0.12f;
+    // Recovery speed of a support contact on another character (the ground's).
+    private const float SupportRecovery = 2f;
+
+    /// <summary>
+    /// How much a contact with another character's collider is a support (0..1): 0 unless that collider is a support
+    /// right now (still, or driven by a ragdoll: <see cref="SupportWeights"/>); then by how far the contact normal
+    /// points up into the corpse body (none below ~20° above horizontal, full above ~40°), so a contact sliding from
+    /// beneath the body round to its side fades out of the support material instead of switching.
+    /// </summary>
+    private float SupportWeight<TManifold>(CollidablePair pair, ref TManifold manifold) where TManifold : unmanaged, IContactManifold<TManifold>
     {
-        support = false;
+        if (SupportWeights is not { Count: > 0 } supports) return 0f;
+        // The character's collider (kinematic).
+        var kinematicIsA = pair.A.Mobility == CollidableMobility.Kinematic && NpcCollisionKinematicBodies != null && NpcCollisionKinematicBodies.Contains(pair.A.BodyHandle.Value);
+        var kinematic = kinematicIsA ? pair.A : pair.B;
+        if (!supports.TryGetValue(kinematic.BodyHandle.Value, out var weight) || weight <= 0f) return 0f;
+        var n = Vector3.Zero;
+        for (var i = 0; i < manifold.Count; i++) n += manifold.GetNormal(i);
+        if (n.LengthSquared() < 1e-12f) return 0f;
+        // The manifold normal points from B to A: into the corpse when the corpse is A.
+        var up = Vector3.Normalize(kinematicIsA ? -n : n).Y;
+        var x = Math.Clamp((up - 0.35f) / 0.3f, 0f, 1f);
+        return weight * x * x * (3f - 2f * x);
+    }
+
+    private bool IsMeshPieceContact(CollidablePair pair, out float support)
+    {
+        support = 0f;
         if (MeshPieceBodies is not { Count: > 0 } pieces) return false;
         int piece;
         if (pair.A.Mobility == CollidableMobility.Kinematic && pieces.Contains(pair.A.BodyHandle.Value)) piece = pair.A.BodyHandle.Value;
         else if (pair.B.Mobility == CollidableMobility.Kinematic && pieces.Contains(pair.B.BodyHandle.Value)) piece = pair.B.BodyHandle.Value;
         else return false;
-        support = SupportPieceBodies != null && SupportPieceBodies.Contains(piece);
+        support = SupportWeights != null && SupportWeights.TryGetValue(piece, out var w) ? w : 0f;
         return true;
     }
 
