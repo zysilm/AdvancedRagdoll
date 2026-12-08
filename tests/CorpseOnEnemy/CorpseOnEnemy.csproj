@@ -24,6 +24,8 @@
     <Compile Include="$(PluginDir)/CombatSimulator/Animation/FfxivHumanoidProfile.cs" Link="Plugin/FfxivHumanoidProfile.cs" />
     <Compile Include="$(PluginDir)/CombatSimulator/Animation/ModelGeometryData.cs" Link="Plugin/ModelGeometryData.cs" />
     <Compile Include="$(PluginDir)/CombatSimulator/Animation/RenderedGeometryDecoder.cs" Link="Plugin/RenderedGeometryDecoder.cs" />
+    <!-- The plugin's shared corpse step (enemies and allies stepping onto a lying corpse; the walk-over runs, set walkover). -->
+    <Compile Include="$(PluginDir)/CombatSimulator/Combat/CorpseStep.cs" Link="Plugin/CorpseStep.cs" />
     <!-- The .sklb reference-pose reader of the plugin's hull-fit test (no Havok needed). -->
     <Compile Include="$(PluginDir)/Tests/RagdollHullFit/Skeleton.cs" Link="Plugin/Skeleton.cs" />
   </ItemGroup>

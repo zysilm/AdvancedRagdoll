@@ -11,6 +11,7 @@ using AdvancedRagdoll.SkeletonProfiles;
 using System.Collections.Immutable;
 using BepuPhysics;
 using BepuPhysics.Collidables;
+using BepuPhysics.Constraints.Contact;
 using BepuUtilities.Memory;
 using AdvancedRagdoll.Hosting;
 using AdvancedRagdoll.SurfaceProfiles;
@@ -205,7 +206,9 @@ public unsafe partial class Ragdoll
             return false;
 
         var npcState = matchedState.Value;
-        if (!corpseTraversal.TryCollectNpcTraversalCapsules(npcState, false))
+        // The look-ahead also stands in exact character collision (mesh pieces) by each piece's bounds: a walker's feet
+        // and lower legs are surfaces there, and they are what shoves a lying corpse while the root stays low.
+        if (!corpseTraversal.TryCollectNpcTraversalCapsules(npcState, false, includeMeshPieces: true))
             return false;
 
         var currentRoot = actors.GetPosition(npcAddress, ActorSite.TraversalPreviewRoot);
@@ -320,6 +323,8 @@ public unsafe partial class Ragdoll
         }
 
         private const float NpcTraversalAnchorGraceSeconds = 0.12f;
+        /// <summary>The look-ahead lifts a walker at most this share of its own collider height.</summary>
+        private const float PreviewStepHeightShare = 0.35f;
         private const float NpcTraversalAnchorCorrectionDeadband = 0.012f;
         private const float NpcTraversalAnchorCorrectionRateDown = 0.28f;
         private const float NpcTraversalAnchorCorrectionRateUp = 0.55f;
@@ -387,7 +392,8 @@ public unsafe partial class Ragdoll
         private bool TryCollectNpcTraversalCapsules(
             in NpcCollisionState npcState,
             bool lightweightAttackMode,
-            List<NpcTraversalCapsule> destination)
+            List<NpcTraversalCapsule> destination,
+            bool includeMeshPieces = false)
         {
             destination.Clear();
             if (simulation == null)
@@ -411,9 +417,26 @@ public unsafe partial class Ragdoll
                         body.Pose.Position.Y - extentY,
                         body.Pose.Position.Y + extentY));
                 }
-                // Mesh pieces are surfaces, not capsules: they give no traversal capsules (as the whole-mesh collider
-                // before them did not).
-                else if (!npcState.MeshPieces)
+                // Mesh pieces are surfaces, not capsules: they give no traversal capsules to the retained support
+                // query (as the whole-mesh collider before them did not). The look-ahead asks for them: each piece
+                // stands in as the capsule along the longest axis of its world bounds.
+                else if (npcState.MeshPieces)
+                {
+                    if (includeMeshPieces)
+                    {
+                        foreach (var piece in npcState.BoneStatics)
+                        {
+                            if (!simulation.Bodies.BodyExists(piece.Handle))
+                                continue;
+                            var bounds = simulation.Bodies.GetBodyReference(piece.Handle).BoundingBox;
+                            if (!(bounds.Min.Y > ParkingDepth) ||
+                                !float.IsFinite(bounds.Min.X + bounds.Min.Y + bounds.Min.Z + bounds.Max.X + bounds.Max.Y + bounds.Max.Z))
+                                continue;
+                            destination.Add(BoundsCapsule(piece.Handle, bounds.Min, bounds.Max));
+                        }
+                    }
+                }
+                else
                 {
                     for (var boneIndex = 0; boneIndex < npcState.BoneStatics.Count; boneIndex++)
                     {
@@ -499,8 +522,36 @@ public unsafe partial class Ragdoll
         }
 
         /// <summary>Collects the NPC's active capsules into the query buffer; false when there are none.</summary>
-        internal bool TryCollectNpcTraversalCapsules(NpcCollisionState npcState, bool lightweightAttackMode)
-            => TryCollectNpcTraversalCapsules(npcState, lightweightAttackMode, npcTraversalCapsuleBuffer);
+        internal bool TryCollectNpcTraversalCapsules(NpcCollisionState npcState, bool lightweightAttackMode,
+            bool includeMeshPieces = false)
+            => TryCollectNpcTraversalCapsules(npcState, lightweightAttackMode, npcTraversalCapsuleBuffer, includeMeshPieces);
+
+        /// <summary>The capsule a mesh piece's world bounds stand in as for the look-ahead: along the bounds' longest
+        /// axis, its radius the mean of the other two half extents (at most the long one), bottom and top the bounds'.</summary>
+        private static NpcTraversalCapsule BoundsCapsule(BodyHandle handle, Vector3 min, Vector3 max)
+        {
+            var center = (min + max) * 0.5f;
+            var half = Vector3.Max((max - min) * 0.5f, new Vector3(0.005f));
+            Quaternion orientation;
+            float along, radius;
+            if (half.Y >= half.X && half.Y >= half.Z)
+            {
+                orientation = Quaternion.Identity;
+                along = half.Y; radius = 0.5f * (half.X + half.Z);
+            }
+            else if (half.X >= half.Z)
+            {
+                orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2f); // +Y onto +X
+                along = half.X; radius = 0.5f * (half.Y + half.Z);
+            }
+            else
+            {
+                orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f); // +Y onto +Z
+                along = half.Z; radius = 0.5f * (half.X + half.Y);
+            }
+            radius = MathF.Min(radius, along);
+            return new NpcTraversalCapsule(handle, center, orientation, radius, MathF.Max(0f, along - radius), min.Y, max.Y);
+        }
 
         /// <summary>The support query, after the ragdoll found the NPC's collider state, collected its capsules
         /// and read its root.</summary>
@@ -794,6 +845,9 @@ public unsafe partial class Ragdoll
                 maxTop = MathF.Max(maxTop, capsule.Top);
             }
             var lowerBandTop = minBottom + MathF.Max(0.0002f, (maxTop - minBottom) * 0.18f);
+            // A walker steps up at most about a third of its own height (a wolf does not climb onto a raised knee), and
+            // never more than the caller's limit.
+            maxClimb = MathF.Min(maxClimb, PreviewStepHeightShare * (maxTop - minBottom));
             var proxySampleRoot = npcState.HasTraversalSampleRoot
                 ? npcState.TraversalSampleRoot
                 : currentRoot;
@@ -882,6 +936,8 @@ public unsafe partial class Ragdoll
                         continue;
                     if (!IsTraversalSurfaceBone(rb))
                         continue;
+                    if (!IsLyingNow(rb.BodyHandle))
+                        continue;
                     if (!characterSurfaceRuntime.TryGetVerticalSupport(
                             sphereCenter, sphereRadius, rb.Name, out var candidate, out _))
                         continue;
@@ -908,6 +964,8 @@ public unsafe partial class Ragdoll
                     skeletonProfile.Classes.Cloth.Matches(rb.Name) ||
                     skeletonProfile.Classes.SoftTissue.Matches(rb.Name) ||
                     skeletonProfile.Classes.Weapon.Matches(rb.Name))
+                    continue;
+                if (!IsLyingNow(rb.BodyHandle))
                     continue;
 
                 var body = simulation.Bodies.GetBodyReference(rb.BodyHandle);
@@ -979,6 +1037,135 @@ public unsafe partial class Ragdoll
                !skeletonProfile.Classes.Cloth.Matches(rb.Name) &&
                !skeletonProfile.Classes.SoftTissue.Matches(rb.Name) &&
                !skeletonProfile.Classes.Weapon.Matches(rb.Name);
+
+        // ---- Which bodies are lying on the ground (the only ones a walker may step onto) ----
+        //
+        // A walker is lifted onto a body only while that body lies low on the ground: settled or slow, the ground
+        // (a static) close under it, and not held up by any character's collider. A body still falling, or resting on
+        // a character (the walker itself included), would otherwise lift that character, which lifts the body, and
+        // the character "steps" higher and higher. Decided once per physics step, on the first query after it.
+
+        /// <summary>Faster than this (m/s) a body is falling or flung, not lying; once lying it may move up to
+        /// <see cref="LyingMaxSpeedHeld"/> (a walker's step nudges it) before it stops counting.</summary>
+        private const float LyingMaxSpeed = 0.6f;
+        private const float LyingMaxSpeedHeld = 1.2f;
+        /// <summary>The gap (m) between a body's lowest point and the static ground straight under it, at most.</summary>
+        private const float LyingGroundGap = 0.3f;
+        /// <summary>The highest a lying body's top may be over the ground under it (m): a body on its back or side.</summary>
+        private const float LyingMaxTop = 0.45f;
+        /// <summary>A touching contact with a character's (kinematic) collider whose normal into the body is above this
+        /// (from below, the side, or less than about 15 degrees from above) means that character holds or props the body:
+        /// a leg propped on a paw or resting against a shin is not lying on the ground. A walker standing on the body
+        /// presses on it from above and leaves it lying.</summary>
+        private const float HeldUpNormalY = -0.25f;
+
+        private readonly HashSet<int> lyingBodies = new();
+        private readonly HashSet<int> lyingScratch = new();
+        private readonly HashSet<int> ownBodies = new();
+        private bool lyingDirty = true;
+
+        /// <summary>Whether this corpse body lies on the ground now (see above).</summary>
+        private bool IsLyingNow(BodyHandle body)
+        {
+            if (lyingDirty) RefreshLying();
+            return lyingBodies.Contains(body.Value);
+        }
+
+        private void RefreshLying()
+        {
+            lyingDirty = false;
+            lyingScratch.Clear();
+            if (simulation == null) { lyingBodies.Clear(); return; }
+            var bodies = simulation.Bodies;
+            ownBodies.Clear();
+            foreach (var rb in ragdollBones) ownBodies.Add(rb.BodyHandle.Value);
+            foreach (var rb in ragdollBones)
+            {
+                try
+                {
+                    if (!bodies.BodyExists(rb.BodyHandle)) continue;
+                    var body = bodies.GetBodyReference(rb.BodyHandle);
+                    var speed = body.Velocity.Linear.Length();
+                    var limit = lyingBodies.Contains(rb.BodyHandle.Value) ? LyingMaxSpeedHeld : LyingMaxSpeed;
+                    if (!(speed <= limit)) continue;
+                    var bounds = body.BoundingBox;
+                    var center = body.Pose.Position;
+                    // The static ground under its lowest point: a short ray down from a little above that point.
+                    const float above = 0.25f;
+                    var hit = new StaticGroundHit { T = float.MaxValue };
+                    simulation.RayCast(new Vector3(center.X, bounds.Min.Y + above, center.Z), -Vector3.UnitY,
+                        above + LyingGroundGap, ref hit);
+                    if (hit.T == float.MaxValue) continue;
+                    // Low: its top no higher than LyingMaxTop over that ground (a raised knee or a body sitting up is not a step).
+                    if (bounds.Max.Y - (bounds.Min.Y + above - hit.T) > LyingMaxTop) continue;
+                    if (IsHeldUpByCharacter(rb.BodyHandle)) continue;
+                    lyingScratch.Add(rb.BodyHandle.Value);
+                }
+                catch
+                {
+                    // A body that cannot be read this step does not count as lying.
+                }
+            }
+            lyingBodies.Clear();
+            lyingBodies.UnionWith(lyingScratch);
+        }
+
+        /// <summary>A touching contact with another character's collider (a kinematic body that is not part of this
+        /// ragdoll) that does not press on this body from above: the body rests on, or leans against, a character.</summary>
+        private bool IsHeldUpByCharacter(BodyHandle handle)
+        {
+            var bodies = simulation!.Bodies;
+            var solver = simulation.Solver;
+            ref var location = ref bodies.HandleToLocation[handle.Value];
+            ref var constraints = ref bodies.Sets[location.SetIndex].Constraints[location.Index];
+            for (var c = 0; c < constraints.Count; c++)
+            {
+                var constraint = constraints[c].ConnectingConstraintHandle;
+                ref var where = ref solver.HandleToConstraint[constraint.Value];
+                var type = where.TypeId;
+                if (type != LoadC1 && type != LoadC2 && type != LoadC3 && type != LoadC4 &&
+                    type != LoadN2 && type != LoadN3 && type != LoadN4)
+                    continue;
+                var refs = new BodyRefs();
+                solver.EnumerateConnectedBodyReferences(constraint, ref refs);
+                if (refs.Count < 2) continue;
+                var a = where.SetIndex == 0 ? bodies.ActiveSet.IndexToHandle[refs.A].Value : refs.A;
+                var b = where.SetIndex == 0 ? bodies.ActiveSet.IndexToHandle[refs.B].Value : refs.B;
+                var bodyIsA = a == handle.Value;
+                var other = bodyIsA ? b : a;
+                if (ownBodies.Contains(other)) continue;
+                var otherBody = new BodyHandle(other);
+                if (!bodies.BodyExists(otherBody) || !bodies.GetBodyReference(otherBody).Kinematic) continue;
+                // Normals point from B to A: into this body when it is A. Only touching contacts (depth over -1 cm).
+                var sign = bodyIsA ? 1f : -1f;
+                bool Up(Vector3 normal, float depth) => depth > -0.01f && sign * normal.Y >= HeldUpNormalY;
+                bool held;
+                if (type == LoadC1) { solver.GetDescription(constraint, out Contact1 d); held = Up(d.Normal, d.Contact0.PenetrationDepth); }
+                else if (type == LoadC2) { solver.GetDescription(constraint, out Contact2 d); held = Up(d.Normal, MathF.Max(d.Contact0.PenetrationDepth, d.Contact1.PenetrationDepth)); }
+                else if (type == LoadC3) { solver.GetDescription(constraint, out Contact3 d); held = Up(d.Normal, MathF.Max(d.Contact0.PenetrationDepth, MathF.Max(d.Contact1.PenetrationDepth, d.Contact2.PenetrationDepth))); }
+                else if (type == LoadC4) { solver.GetDescription(constraint, out Contact4 d); held = Up(d.Normal, MathF.Max(MathF.Max(d.Contact0.PenetrationDepth, d.Contact1.PenetrationDepth), MathF.Max(d.Contact2.PenetrationDepth, d.Contact3.PenetrationDepth))); }
+                else if (type == LoadN2) { solver.GetDescription(constraint, out Contact2Nonconvex d); held = Up(d.Contact0.Normal, d.Contact0.PenetrationDepth) || Up(d.Contact1.Normal, d.Contact1.PenetrationDepth); }
+                else if (type == LoadN3) { solver.GetDescription(constraint, out Contact3Nonconvex d); held = Up(d.Contact0.Normal, d.Contact0.PenetrationDepth) || Up(d.Contact1.Normal, d.Contact1.PenetrationDepth) || Up(d.Contact2.Normal, d.Contact2.PenetrationDepth); }
+                else { solver.GetDescription(constraint, out Contact4Nonconvex d); held = Up(d.Contact0.Normal, d.Contact0.PenetrationDepth) || Up(d.Contact1.Normal, d.Contact1.PenetrationDepth) || Up(d.Contact2.Normal, d.Contact2.PenetrationDepth) || Up(d.Contact3.Normal, d.Contact3.PenetrationDepth); }
+                if (held) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The nearest static (the ground) along a ray.</summary>
+        private struct StaticGroundHit : BepuPhysics.IRayHitHandler
+        {
+            public float T;
+            public bool AllowTest(BepuPhysics.Collidables.CollidableReference collidable)
+                => collidable.Mobility == BepuPhysics.Collidables.CollidableMobility.Static;
+            public bool AllowTest(BepuPhysics.Collidables.CollidableReference collidable, int childIndex) => true;
+            public void OnRayHit(in BepuPhysics.Trees.RayData ray, ref float maximumT, float t, Vector3 normal,
+                BepuPhysics.Collidables.CollidableReference collidable, int childIndex)
+            {
+                if (t < T) T = t;
+                maximumT = t;
+            }
+        }
 
         // Navigation landmarks (where walkers aim on a lying body) are profile data: semantic, readable
         // parts of a humanoid pose rather than a second copy of the collider list. See
@@ -1253,6 +1440,8 @@ public unsafe partial class Ragdoll
                 {
                     if (!IsTraversalSurfaceBone(rb))
                         continue;
+                    if (!IsLyingNow(rb.BodyHandle))
+                        continue;
                     if (!characterSurfaceRuntime.TryGetVerticalSupport(
                             point, queryRadius, rb.Name, out var requiredCenterY, out _))
                         continue;
@@ -1274,6 +1463,8 @@ public unsafe partial class Ragdoll
                     skeletonProfile.Classes.Cloth.Matches(rb.Name) ||
                     skeletonProfile.Classes.SoftTissue.Matches(rb.Name) ||
                     skeletonProfile.Classes.Weapon.Matches(rb.Name))
+                    continue;
+                if (!IsLyingNow(rb.BodyHandle))
                     continue;
 
                 var body = simulation.Bodies.GetBodyReference(rb.BodyHandle);
@@ -1691,6 +1882,7 @@ public unsafe partial class Ragdoll
 
         internal void CacheNpcTraversalProxyPoses()
         {
+            lyingDirty = true; // the bodies moved: which of them lie on the ground is decided again on the next query
             if (simulation == null)
                 return;
             lock (npcTraversalProxySync)
@@ -1725,7 +1917,7 @@ public unsafe partial class Ragdoll
         }
 
         /// <summary>Activation: the rig starts at its own mass.</summary>
-        internal void ResetForActivation() => traversalMassMultiplier = 1f;
+        internal void ResetForActivation() { traversalMassMultiplier = 1f; lyingDirty = true; lyingBodies.Clear(); }
 
         /// <summary>Simulation teardown: the face landmarks.</summary>
         internal void ClearFaceLandmarks() => faceTraversalLandmarks.Clear();

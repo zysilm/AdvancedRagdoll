@@ -28,6 +28,7 @@ var echo = false;
 var label0 = "run";
 string? motionFilter = null;
 var seeds = 1;
+var set = "matrix";
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -41,6 +42,8 @@ for (var i = 0; i < args.Length; i++)
         case "--label": label0 = args[++i]; break;
         case "--motions": motionFilter = args[++i]; break;
         case "--seeds": seeds = int.Parse(args[++i]); break;
+        case "--lift": Scenario.Lift = Enum.Parse<LiftMode>(args[++i], true); break;
+        case "--set": set = args[++i]; break;
     }
 }
 GameFiles.Init(sqpack);
@@ -63,6 +66,25 @@ var enemies = new[]
 };
 
 var runs = new List<(EnemyDef Def, bool Mesh, Placement Place, Motion Motion)>();
+var liftTable = set != "matrix";
+if (set == "walkover")
+{
+    // Walk-over: each enemy walks (facing its way, 1.4 m/s) across a corpse lying on the ground, across the torso and
+    // across the legs (WalkZ, the label's last word).
+    foreach (var def in enemies)
+        foreach (var mesh in def.Mdl != null ? new[] { false, true } : new[] { false })
+            runs.Add((def, mesh, Placement.OnGround, Motion.WalkOver));
+}
+else if (set == "selflift")
+{
+    // Self-lift: the corpse falls onto or beside a standing, idling or stepping enemy; the root lift must stay 0.
+    foreach (var def in enemies)
+        foreach (var mesh in def.Mdl != null ? new[] { false, true } : new[] { false })
+            foreach (var place in new[] { Placement.Draped, Placement.Settled, Placement.Lying, Placement.Beside })
+                foreach (var motion in new[] { Motion.Still, Motion.Idle, Motion.IdleStep })
+                    runs.Add((def, mesh, place, motion));
+}
+else
 foreach (var def in enemies)
     foreach (var mesh in def.Mdl != null ? new[] { false, true } : new[] { false })
     {
@@ -79,18 +101,20 @@ runs.Add((enemies[0] with { Name = "ground (no enemy)" }, false, Placement.Drape
 var csv = new StringBuilder();
 csv.AppendLine(Metrics.CsvHeader);
 Console.WriteLine();
-Console.WriteLine(Metrics.TableHeader);
+Console.WriteLine(liftTable ? Metrics.LiftHeader : Metrics.TableHeader);
 foreach (var run in runs)
+foreach (var line in run.Motion == Motion.WalkOver ? new[] { 0f, Scenario.LegsZ } : new[] { 0f })
 for (var variant = 0; variant < seeds; variant++)
 {
-    var label = $"{run.Def.Name} {(run.Mesh ? "mesh" : "caps")} {run.Place}{(variant > 0 ? "#" + variant : "")} {run.Motion}";
+    Scenario.WalkZ = line;
+    var label = $"{run.Def.Name} {(run.Mesh ? "mesh" : "caps")} {run.Place}{(variant > 0 ? "#" + variant : "")} {run.Motion}{(run.Motion == Motion.WalkOver ? (line == 0f ? " torso" : " legs") : "")}";
     Scenario.Variant = variant;
     if (only != null && !label.Contains(only, StringComparison.OrdinalIgnoreCase)) continue;
     if (motionFilter != null && !motionFilter.Split(',').Contains(run.Motion.ToString())) continue;
     Metrics m;
     try { m = Scenario.Run(run.Def, run.Mesh, run.Place, run.Motion, fps, echo); }
     catch (Exception ex) { Console.WriteLine($"{label}: EXCEPTION {ex}"); continue; }
-    Console.WriteLine(m.TableRow(label));
+    Console.WriteLine(liftTable ? m.LiftRow(label) : m.TableRow(label));
     csv.AppendLine(m.CsvRow(Scenario.ApplyLoad ? "load" : "baseline", label));
 }
 if (outDir != null)

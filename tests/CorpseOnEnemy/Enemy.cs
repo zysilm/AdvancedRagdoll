@@ -9,8 +9,8 @@ using CombatSimulator.Animation;
 using AdvancedRagdoll.Recording;
 using AdvancedRagdoll.Hosting;
 
-internal enum Motion { Still, Idle, IdleTurn, IdleStep, Walk }
-internal enum Placement { Draped, Settled, Lying, OnGround }
+internal enum Motion { Still, Idle, IdleTurn, IdleStep, Walk, WalkOver }
+internal enum Placement { Draped, Settled, Lying, OnGround, Beside }
 
 /// <summary>One enemy: where its skeleton and model are, its draw scale, the bones its back/shoulders are found
 /// between, and how strongly it breathes.</summary>
@@ -38,6 +38,14 @@ internal sealed class EnemyRig
     public readonly Matrix4x4[] Model;
     public Motion Motion;
     public Vector3 RootPosition;
+    // Walk-over: the root lift the host applies this frame (m), the crossing line (z, m) and the walk speed (m/s, +X).
+    public float Lift;
+    public float WalkZ;
+    public const float WalkSpeed = 1.4f;
+    public const float WalkStartTime = 2.5f;
+    public Vector3 Velocity;
+    // Horizontal extent of the reference skeleton (m, drawn size): half its length (model Z) and half its width (model X).
+    public float HalfLength, HalfWidth;
     public Quaternion RootRotation = Quaternion.Identity;
     // The host's side of the load reaction: the offsets the ragdoll returned last frame, applied to the drawn pose (not to
     // Model, the animation, which the measurements read).
@@ -70,6 +78,7 @@ internal sealed class EnemyRig
         clavicleL = Skel.Index("j_sako_l");
         clavicleR = Skel.Index("j_sako_r");
         if (clavicleL < 0) { clavicleL = Skel.Index("j_kata_l"); clavicleR = Skel.Index("j_kata_r"); }
+        foreach (var mm in RefModel) { HalfLength = MathF.Max(HalfLength, MathF.Abs(mm.Translation.Z) * def.Scale); HalfWidth = MathF.Max(HalfWidth, MathF.Abs(mm.Translation.X) * def.Scale); }
         if (def.Mdl != null) Model3D = GameFiles.ReadModel(def.Mdl);
         Update(0f);
     }
@@ -124,6 +133,24 @@ internal sealed class EnemyRig
         // Walk: the enemy crosses the origin along +X at 1.4 m/s from 2 s (a corpse lies there on the ground).
         var walkX = Motion == Motion.Walk ? -2.5f + Math.Clamp(1.4f * (t - 2f), 0f, 5f) : 0f;
         RootPosition = new Vector3(walkX, lift, step);
+        Velocity = Vector3.Zero;
+        if (Motion == Motion.WalkOver)
+        {
+            // Walk-over: facing +X, crossing x = 0 on the line z = WalkZ at WalkSpeed from WalkStartTime, from far enough
+            // that its front starts 1.5 m short of the corpse, as far past.
+            var start = -(HalfLength + 1.5f);
+            var travel = WalkSpeed * (t - WalkStartTime);
+            var walking = travel > 0f && travel < -2f * start;
+            RootRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f);
+            RootPosition = new Vector3(start + Math.Clamp(travel, 0f, -2f * start), 0f, WalkZ);
+            if (walking) Velocity = new Vector3(WalkSpeed, 0f, 0f);
+        }
+        if (Motion == Motion.IdleStep && t > 5f && t < 5.7f)
+        {
+            var x = (t - 5f) / 0.7f;
+            Velocity = new Vector3(0f, 0f, 0.45f * 6f * x * (1f - x) / 0.7f);
+        }
+        RootPosition.Y += Lift;
         Skel.RootTransform = new RootTransform(RootPosition, RootRotation, new Vector3(Def.Scale));
     }
 
