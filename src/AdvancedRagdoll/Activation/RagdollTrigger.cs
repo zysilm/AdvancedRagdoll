@@ -21,8 +21,9 @@ public enum RagdollTriggerMode
     /// <summary>Once the body has come down and stopped falling.</summary>
     Landed,
     /// <summary>
-    /// The frame the death animation stops moving the body: once its main bones have moved, on the frame their
-    /// slowing motion comes to a standstill near the end of the death animation (see <see cref="RagdollTrigger"/>).
+    /// The frame the death animation stops moving the body: near the end of the death animation, on the frame the
+    /// main bones' last large motion has all but died away (under 2 cm left to go), or at the latest when they come
+    /// to a standstill (see <see cref="RagdollTrigger"/>).
     /// </summary>
     Still,
 }
@@ -76,17 +77,27 @@ internal sealed class RagdollTrigger
     // slowest phase seen in the middle of a death (a slow kneel) stays at 0.095 m/s and up.
     private const float StillSpeed = 0.03f;        // m/s
     // Inside the last seconds of a death animation followed from its start the moment is predicted:
-    // physics takes over on the very frame a motion that has been slowing down first comes down to
-    // the still speed, so the pose never visibly freezes. Before that window only the animation
-    // ending starts it, however slowly the death moves: a long slow slide is not its end. The
-    // recorded deaths come to rest 1.4 s before their animation ends; their slow phase ends 2.8 s
+    // physics takes over on the frame the last large motion has all but died away (RestTravel), or at
+    // the latest on the frame a motion that has been slowing down first comes down to the still speed,
+    // so the pose never visibly freezes. Before that window only the animation ending starts it,
+    // however slowly the death moves: a long slow slide is not its end. The recorded deaths come out
+    // of their last large motion 1.8 s before their animation ends; their slow phase ends 2.8 s
     // before it.
-    private const float EndWindowSeconds = 2f;
+    private const float EndWindowSeconds = 2.4f;
     // Slowing down: the speed now is clearly under the speed this long ago, which is clearly under the
     // speed twice as long ago (three animation frames apart: single frames are noisy). The recorded
     // deaths lose 40% a span as they come to rest.
     private const float FallingSpan = 0.1f;
     private const float FallingShare = 0.9f;
+    // The end is predicted from how fast the motion dies away: slowing down by the same share every
+    // span, a body at speed v, which was v0 a span before, still travels v * span / ln(v0 / v) before it stops. Physics takes over
+    // once that is under this, and the body has come out of its large motion (under the moving speed):
+    // the rest of the motion is the ragdoll's own settling, carried on from the animation's velocity.
+    // Only a large motion dying away counts (moving speed or more two spans ago): a slow slide does not die
+    // away, and a slow phase easing off (the recorded kneel slows from 0.23 to 0.09 m/s, which predicts an
+    // end too) never had a large motion to come out of. A motion that eases down slowly from the moving
+    // speed is caught when it comes down to the still speed instead.
+    private const float RestTravel = 0.02f;        // m
     // A body that stops without slowing down first, or is already still when the window opens:
     // still for this long (three animation frames).
     private const float ConfirmSeconds = 0.1f;
@@ -173,7 +184,7 @@ internal sealed class RagdollTrigger
                 {
                     // Timed by the death animation: only near its end, and then at once.
                     if (trackedDuration - trackedTime <= EndWindowSeconds &&
-                        ((cameToRest && SlowingDown) || stillFor >= ConfirmSeconds))
+                        ((SlowingDown && (cameToRest || EndInSight)) || stillFor >= ConfirmSeconds))
                         return true;
                 }
                 else if (stillFor >= StillSeconds)
@@ -311,6 +322,18 @@ internal sealed class RagdollTrigger
 
     /// <summary>The speed has been coming down: now clearly under what it was a falling span ago, and that clearly under two spans ago.</summary>
     private bool SlowingDown => speed < FallingShare * speedOneSpanAgo && speedOneSpanAgo < FallingShare * speedTwoSpansAgo;
+
+    /// <summary>
+    /// Just come out of a large motion (at the moving speed or more two falling spans ago, under it now), and dying
+    /// away so fast that it has under <see cref="RestTravel"/> left to go. A slow phase that eases off never had the
+    /// large motion to come out of.
+    /// </summary>
+    private bool EndInSight => speed < MovingSpeed && speedTwoSpansAgo >= MovingSpeed && PredictedTravel <= RestTravel;
+
+    /// <summary>How far the body still travels if it keeps slowing down as it did over the last falling span.</summary>
+    private float PredictedTravel => speed <= 0f ? 0f
+        : speedOneSpanAgo > speed ? speed * FallingSpan / MathF.Log(speedOneSpanAgo / speed)
+        : float.PositiveInfinity;
 
     private void TrackHeight(float dt, float? middleHeight)
     {

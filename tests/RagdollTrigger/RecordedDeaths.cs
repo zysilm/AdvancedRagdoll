@@ -51,6 +51,22 @@ internal static class RecordedDeaths
         public byte[]? Pose;
     }
 
+    // The body skeleton's pose in a SkeletonPose or PoseOut record, when the record holds it.
+    private static byte[]? PartZero(RagdollRecord r)
+    {
+        var partials = r[8].AsInt;
+        var k = 9;
+        for (var p = 0; p < partials; p++)
+        {
+            int part = r[k].AsInt, state = r[k + 1].AsInt;
+            k += 2;
+            if ((state & 3) != 0) continue;
+            if (part == 0) return r[k].Data;
+            k++;
+        }
+        return null;
+    }
+
     public static int Run(string[] paths)
     {
         var files = paths.SelectMany(p => Directory.Exists(p) ? Directory.GetFiles(p, "*.rgdrec") : new[] { p }).ToList();
@@ -76,6 +92,12 @@ internal static class RecordedDeaths
         float scale = 1f, delay = 0f;
         var recordedMode = -1;
         var anyAnimation = false;
+        // After physics started: the pose written back each frame, in world space (root transform applied), and the
+        // time each frame took; and the last pose the animation gave, in world space.
+        var physics = false;
+        var after = new List<(float Dt, byte[] Pose, Vector3 Position, Quaternion Rotation, Vector3 Scale)>();
+        (byte[] Pose, Vector3 Position, Quaternion Rotation, Vector3 Scale)? lastAnimated = null;
+        var physicsDt = 0f;
         using (var reader = RagdollRecordingReader.Open(file))
         {
             foreach (var r in reader.ReadAll())
@@ -88,11 +110,19 @@ internal static class RecordedDeaths
                 }
                 else if (r.Type == RecordType.RenderFrame)
                 {
-                    if (r[3].AsBool) break; // physics has started
+                    if (r[3].AsBool)
+                    {
+                        physics = true;
+                        physicsDt = r[1].AsFloat;
+                        if (after.Count >= 60) break;
+                        continue;
+                    }
                     current = new Frame { Dt = r[1].AsFloat, Elapsed = r[2].AsFloat };
                     frames.Add(current);
                 }
-                else if (r.Type == RecordType.SkeletonPose && current != null && r[1].AsInt == 0 && r[2].AsBool)
+                else if (r.Type == RecordType.PoseOut && r[2].AsBool && PartZero(r) is { } written)
+                    after.Add((physicsDt, written, r[3].AsVector3, r[4].AsQuaternion, r[5].AsVector3));
+                else if (r.Type == RecordType.SkeletonPose && !physics && current != null && r[1].AsInt == 0 && r[2].AsBool)
                 {
                     scale = r[5].AsVector3.Y;
                     var partials = r[8].AsInt;
@@ -109,6 +139,7 @@ internal static class RecordedDeaths
                         else if (part == 0 && (state & 3) == 1)
                             current.Pose = frames.Count > 1 ? frames[^2].Pose : null; // unchanged since the record before
                     }
+                    if (current.Pose != null) lastAnimated = (current.Pose, r[3].AsVector3, r[4].AsQuaternion, r[5].AsVector3);
                 }
                 else if (r.Type == RecordType.TriggerInputs && current != null)
                 {
@@ -216,7 +247,52 @@ internal static class RecordedDeaths
         if (fired < 0) return failures;
         Check(fired > lastLarge, "started before the death's last large motion (in its slow phase)");
         Check(slowestAt < 0 || fired > slowestAt, "started in the slow phase");
-        Check(rest >= 0 && (frames[fired].Time - frames[rest].Time) * Fps <= 3f + 1e-3f, "more than three animation frames after the body came to rest");
+        // How far the body still went under the animation after the trigger, until it came to rest (when the game let
+        // the animation run that long): that much is left to the ragdoll to settle.
+        if (rest >= 0 && frames[fired].Pose is { } firePose && frames[rest].Pose is { } restPose)
+        {
+            var left = bones.Select(i => Vector3.Distance(At(firePose, i), At(restPose, i)) * scale).OrderBy(x => x).ToArray();
+            var leftP90 = left[Math.Min(left.Length - 1, (int)(0.9f * left.Length))];
+            Console.WriteLine($"   motion left to the ragdoll: {leftP90 * 1000:F1} mm (nine tenths of the main bones), {left[^1] * 1000:F1} mm at most");
+            Check(leftP90 <= 0.03f, $"{leftP90 * 1000:F1} mm of the death's motion was left when physics took over");
+        }
+        Check(rest < 0 || fired <= rest, "later than the body coming to rest");
+
+        // Without the end window, would the prediction have started it in the slow phase? (The window is what keeps
+        // it out of there if so.)
+        var predictedInSlowPhase = -1;
+        for (var f = Math.Max(firstLarge, 1) + 12; f < lastLarge && predictedInSlowPhase < 0; f++)
+        {
+            float SpeedAgo(float span) { for (var g = f; g > 0; g--) if (frames[f].Time - frames[g].Time >= span - 1e-4f) return speedMain[g]; return float.NaN; }
+            float v = speedMain[f], v1 = SpeedAgo(0.1f), v2 = SpeedAgo(0.2f);
+            if (v < 0.9f * v1 && v1 < 0.9f * v2 && v < MovingSpeed && v2 >= MovingSpeed && v * 0.1f / MathF.Log(v1 / v) <= 0.02f) predictedInSlowPhase = f;
+        }
+        Console.WriteLine(predictedInSlowPhase < 0
+            ? "   slow phase: the prediction alone would not start it there either"
+            : $"   slow phase: the prediction alone would start it at {When(predictedInSlowPhase)}; only the end window keeps it out");
+
+        // Downstream: once physics has started, how many written frames still show the animated pose unchanged.
+        if (lastAnimated is { } animated && after.Count > 0)
+        {
+            Vector3 World(byte[] pose, Vector3 position, Quaternion rotation, Vector3 size, int bone) => position + Vector3.Transform(At(pose, bone) * size, rotation);
+            var previous = bones.Select(i => World(animated.Pose, animated.Position, animated.Rotation, animated.Scale, i)).ToArray();
+            var frozen = 0;
+            var counting = true;
+            var firstMoving = 0f;
+            for (var k = 0; k < after.Count; k++)
+            {
+                var (dt, pose, position, rotation, size) = after[k];
+                var now = bones.Select(i => World(pose, position, rotation, size, i)).ToArray();
+                var moves = Enumerable.Range(0, now.Length).Select(j => Vector3.Distance(now[j], previous[j])).OrderBy(x => x).ToArray();
+                var move = moves[Math.Min(moves.Length - 1, (int)(0.9f * moves.Length))];
+                if (counting && move < 0.0005f) frozen++;
+                else if (counting) { counting = false; firstMoving = move / MathF.Max(dt, 1e-4f); }
+                previous = now;
+            }
+            Console.WriteLine($"   after physics started: {frozen} written frame(s) with the pose unchanged, the first frame took {after[0].Dt * 1000:F0} ms" +
+                              (after.Count > 1 ? $", the next {after[1].Dt * 1000:F0} ms" : "") + $"; then moving at {firstMoving:F2} m/s");
+            Check(frozen <= 2, $"{frozen} frames after physics started still show the animated pose");
+        }
         Check(old < 0 || fired <= old, "later than the old rule");
         Check(slowestAt < 0 || slowest > StillSpeed, $"the slow phase ({slowest:F3} m/s) is as slow as a body at rest: only the end window keeps it from starting there");
         return failures;

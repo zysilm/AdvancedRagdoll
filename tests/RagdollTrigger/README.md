@@ -4,7 +4,7 @@ Plays synthetic deaths through the production `RagdollTrigger` at 30, 60 and 144
 checks when each mode starts physics: the fixed delay, one frame before the death animation ends, at
 90% of it, when the body falls fastest, once it has landed, and once it has stopped moving: on the
 frame a body slowing down comes to rest, a tenth of a second into the stillness of a body that stops
-dead, not in the stance it died in, not in a pause before the last two seconds of the death animation,
+dead, not in the stance it died in, not in a pause before the last 2.4 seconds of the death animation,
 three tenths of a second into the stillness with no animation to time it by, and at the animation's
 end if it never moves. Also: a death without a fall, the stance the character died in being near its
 loop end, an animation cut short, nothing readable, the 30 second limit, and which bones the motion is

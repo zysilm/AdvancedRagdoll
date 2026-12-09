@@ -30,7 +30,7 @@ float Height(float into, float drop)
 float Run(RagdollTriggerMode mode, float fps, float fixedDelay = 1f, float drop = 0.8f, float stanceAt = 2.1f,
     bool animationReadable = true, bool heightReadable = true, float cutShortAt = float.MaxValue,
     bool motionReadable = true, float pauseAt = float.MaxValue, float pauseFor = 0f, bool neverMoves = false,
-    float easeFrom = float.MaxValue)
+    float easeFrom = float.MaxValue, float easeTop = 1f, float deathLength = DeathLength)
 {
     var trigger = new RagdollTrigger(mode, fixedDelay);
     var dt = 1f / fps;
@@ -43,19 +43,20 @@ float Run(RagdollTriggerMode mode, float fps, float fixedDelay = 1f, float drop 
         {
             if (into < 0f) animation = new RagdollAnimationSample(1, (stanceAt + elapsed) % 3f, 3f);
             else if (into >= cutShortAt) animation = new RagdollAnimationSample(4, into - cutShortAt, 6f);
-            else if (into < DeathLength) animation = new RagdollAnimationSample(2, into, DeathLength);
-            else animation = new RagdollAnimationSample(3, (into - DeathLength) % 2f, 2f);
+            else if (into < deathLength) animation = new RagdollAnimationSample(2, into, deathLength);
+            else animation = new RagdollAnimationSample(3, (into - deathLength) % 2f, 2f);
         }
         float? height = heightReadable ? Height(MathF.Max(0f, into), drop) : null;
         // How fast the body moves within itself: the stance breathes, the death moves (but for a pause; slowing
-        // down evenly to a stop from easeFrom, if given), then lies still. The trigger is given the distance moved.
+        // down evenly to a stop from easeFrom, if given, from easeTop, held for the 0.3 s before), then lies still.
+        // The trigger is given the distance moved.
         float? motion = null;
         if (motionReadable)
             motion = neverMoves ? 0.02f
                 : into < 0f ? 0.02f
                 : into >= pauseAt && into < pauseAt + pauseFor ? 0.01f
-                : into < StillFrom ? (into < easeFrom ? 1f : (StillFrom - into) / (StillFrom - easeFrom))
-                : into < DeathLength ? 0.005f
+                : into < StillFrom ? (into < easeFrom - 0.3f ? 1f : into < easeFrom ? easeTop : easeTop * (StillFrom - into) / (StillFrom - easeFrom))
+                : into < deathLength ? 0.005f
                 : 0.1f;
         if (trigger.Update(dt, elapsed, animation, height, motion * dt))
             return elapsed;
@@ -97,22 +98,34 @@ foreach (var fps in new[] { 30f, 60f, 144f })
     Console.WriteLine($"   landed: {landed:F3} s (down at {Blend + FallEnd:F2})");
     Check(landed >= Blend + FallEnd - 0.1f && landed < Blend + FallEnd + 0.35f, "did not fire shortly after landing");
 
-    // Near the end of the death animation (its last 2 s), a body that stops dead: a tenth of a second into the stillness.
+    // Near the end of the death animation (its last 2.4 s), a body that stops dead: a tenth of a second into the stillness.
     var still = Run(RagdollTriggerMode.Still, fps);
     Console.WriteLine($"   stopped moving: {still:F3} s (still from {Blend + StillFrom:F2}, animation ends at {deathEnds:F2})");
     Check(still >= Blend + StillFrom + 0.1f - frame - 1e-4f && still < Blend + StillFrom + 0.1f + 2f * frame + 1e-4f, "a sudden stop did not fire a tenth of a second into the stillness");
-    // A body that slows down to a stop: the frame its speed comes down to the still speed (0.03 m/s), no later.
+    // A body that slows down to a stop (evenly, from 1 m/s over 0.6 s): before it stops, once it is out of its large
+    // motion (under 0.3 m/s) with less than 2 cm left to go; at the latest when it is down to the still speed (0.03 m/s).
     var eased = Run(RagdollTriggerMode.Still, fps, easeFrom: 1f);
-    var easedStill = Blend + StillFrom - 0.03f * (StillFrom - 1f);
-    Console.WriteLine($"   slowing to a stop: {eased:F3} s (down to 0.03 m/s at {easedStill:F3}, stopped at {Blend + StillFrom:F2})");
-    Check(eased >= easedStill - 1e-4f && eased < easedStill + frame + 1e-4f, "a body slowing to a stop did not start on the frame it came to rest");
+    var easeLength = StillFrom - 1f;
+    var easedSlow = Blend + StillFrom - 0.3f * easeLength;
+    var easedStill = Blend + StillFrom - 0.03f * easeLength;
+    var speedThen = MathF.Max(0f, Blend + StillFrom - eased) / easeLength;
+    var leftThen = speedThen * speedThen * easeLength / 2f;
+    Console.WriteLine($"   slowing to a stop: {eased:F3} s (under 0.3 m/s from {easedSlow:F3}, stopped at {Blend + StillFrom:F2}; {leftThen * 1000:F1} mm left)");
+    Check(eased > easedSlow && eased < easedStill + frame + 1e-4f && leftThen <= 0.02f, "a body slowing to a stop did not start as it came to rest");
+    // Slowing down from a slow phase (never at the moving speed since the death's large motion): when it is down to the still speed.
+    var slowEase = Run(RagdollTriggerMode.Still, fps, easeFrom: 1f, easeTop: 0.25f);
+    Console.WriteLine($"   slowing to a stop from 0.25 m/s: {slowEase:F3} s (down to 0.03 m/s at {Blend + StillFrom - 0.03f / 0.25f * easeLength:F3})");
+    Check(slowEase >= Blend + StillFrom - 0.12f * easeLength - 1e-4f && slowEase < Blend + StillFrom - 0.12f * easeLength + frame + 1e-4f, "a slow phase easing off started before it came down to the still speed");
     // The stance it died in hardly moves: that is not the death having come to rest.
     Check(still > Blend + 1f, "the stance was taken for the body at rest");
-    // A pause before the last 2 s of the death animation, however long, is not its end.
-    foreach (var pauseFor in new[] { 0.2f, 0.25f })
+    // A pause before the last 2.4 s of the death animation, however long, is not its end (a 4 s death animation,
+    // whose window opens as the body stops).
+    var unpausedLong = Run(RagdollTriggerMode.Still, fps, deathLength: 4f);
+    Check(MathF.Abs(unpausedLong - (Blend + StillFrom + 0.1f)) < 2f * frame + 1e-4f, $"a 4 s death started at {unpausedLong:F3}");
+    foreach (var pauseFor in new[] { 0.2f, 0.6f })
     {
-        var paused = Run(RagdollTriggerMode.Still, fps, pauseAt: 0.05f, pauseFor: pauseFor);
-        Check(MathF.Abs(paused - still) < 2f * frame + 1e-4f, $"a pause of {pauseFor} s in the death moved the start to {paused:F3}");
+        var paused = Run(RagdollTriggerMode.Still, fps, pauseAt: 0.3f, pauseFor: pauseFor, deathLength: 4f);
+        Check(MathF.Abs(paused - unpausedLong) < 2f * frame + 1e-4f, $"a pause of {pauseFor} s in the death moved the start to {paused:F3}");
     }
     // No death animation to time it by: three tenths of a second into the stillness.
     var untimed = Run(RagdollTriggerMode.Still, fps, animationReadable: false);
