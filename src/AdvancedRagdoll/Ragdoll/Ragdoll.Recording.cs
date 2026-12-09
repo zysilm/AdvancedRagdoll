@@ -672,7 +672,7 @@ public unsafe partial class Ragdoll
             }
         }
 
-        internal void TriggerInputs(RagdollAnimationSample? animation, float? middleHeight, float? motion)
+        internal void TriggerInputs(RagdollAnimationSample? animation, float? middleHeight, float? moved)
         {
             var w = Writer;
             if (w == null) return;
@@ -684,8 +684,8 @@ public unsafe partial class Ragdoll
                 w.F32(animation?.Duration ?? 0f);
                 w.Bool(middleHeight.HasValue);
                 w.F32(middleHeight ?? 0f);
-                w.Bool(motion.HasValue);
-                w.F32(motion ?? 0f);
+                w.Bool(moved.HasValue);
+                w.F32(moved ?? 0f);
             }
         }
 
@@ -1156,8 +1156,8 @@ public unsafe partial class Ragdoll
     }
 
     private void RecPreFrame() => recorder.PreFrame();
-    private void RecTriggerInputs(RagdollAnimationSample? animation, float? middleHeight, float? motion)
-        => recorder.TriggerInputs(animation, middleHeight, motion);
+    private void RecTriggerInputs(RagdollAnimationSample? animation, float? middleHeight, float? moved)
+        => recorder.TriggerInputs(animation, middleHeight, moved);
 
     private void RecFrameBegin(float dt, IHostSkeleton skel)
     {

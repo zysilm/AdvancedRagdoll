@@ -72,6 +72,7 @@ public unsafe partial class Ragdoll
         activationDelay = delay;
         trigger = new RagdollTrigger(mode, delay);
         triggerPoseKnown = false;
+        triggerMotionBoneCount = -1;
         triggerStagger = MathF.Max(0f, stagger);
         triggeredAt = -1f;
         elapsed = 0f;
@@ -199,13 +200,13 @@ public unsafe partial class Ragdoll
         {
             RagdollAnimationSample? animation = null;
             float? middleHeight = null;
-            float? motion = null;
+            float? moved = null;
             if (trigger.Automatic)
             {
-                ReadTriggerInputs(dt, out animation, out middleHeight, out motion);
-                if (rec != null) RecTriggerInputs(animation, middleHeight, motion);
+                ReadTriggerInputs(dt, out animation, out middleHeight, out moved);
+                if (rec != null) RecTriggerInputs(animation, middleHeight, moved);
             }
-            if (!trigger.Update(dt, elapsed, animation, middleHeight, motion))
+            if (!trigger.Update(dt, elapsed, animation, middleHeight, moved))
                 return false;
             triggeredAt = elapsed;
             if (trigger.Automatic)
@@ -216,13 +217,13 @@ public unsafe partial class Ragdoll
 
     /// <summary>
     /// What the death animation is doing right now: the dominant animation, the height of the
-    /// pelvis, and how fast the body is moving within itself.
+    /// pelvis, and how far the body moved within itself since the frame before.
     /// </summary>
-    private void ReadTriggerInputs(float dt, out RagdollAnimationSample? animation, out float? middleHeight, out float? motion)
+    private void ReadTriggerInputs(float dt, out RagdollAnimationSample? animation, out float? middleHeight, out float? moved)
     {
         animation = null;
         middleHeight = null;
-        motion = null;
+        moved = null;
         try
         {
             var skel = skeletons.TryGetSkeleton(targetCharacterAddress);
@@ -232,28 +233,30 @@ public unsafe partial class Ragdoll
             if (pelvis >= 0 && pelvis < skel.BoneCount)
                 middleHeight = skel.ModelPose[pelvis].Translation.Y * GetCharacterScale(targetCharacterAddress, skel).Y;
 
-            // How far every bone has moved since the frame before, in the skeleton's own space.
+            // How far the body's main bones have moved since the frame before, in the skeleton's own space.
             if (skel.BoneCount > 0)
             {
                 var bones = skel.BoneCount;
+                if (triggerMotionBoneCount != bones)
+                {
+                    triggerMotionBones = SelectTriggerMotionBones(skel);
+                    triggerMotionBoneCount = bones;
+                    triggerPosePositions = new Vector3[triggerMotionBones.Length];
+                    triggerPoseMoved = new float[triggerMotionBones.Length];
+                    triggerPoseKnown = false;
+                }
                 var scale = GetCharacterScale(targetCharacterAddress, skel).Y;
-                var known = triggerPosePositions.Length == bones && triggerPoseKnown;
-                if (triggerPosePositions.Length != bones)
-                {
-                    triggerPosePositions = new Vector3[bones];
-                    triggerPoseMoved = new float[bones];
-                }
                 var modelPose = skel.ModelPose;
-                for (var i = 0; i < bones; i++)
+                for (var k = 0; k < triggerMotionBones.Length; k++)
                 {
-                    ref var bone = ref modelPose[i];
+                    ref var bone = ref modelPose[triggerMotionBones[k]];
                     var at = new Vector3(bone.Translation.X, bone.Translation.Y, bone.Translation.Z);
-                    triggerPoseMoved[i] = Vector3.Distance(at, triggerPosePositions[i]) * scale;
-                    triggerPosePositions[i] = at;
+                    triggerPoseMoved[k] = Vector3.Distance(at, triggerPosePositions[k]) * scale;
+                    triggerPosePositions[k] = at;
                 }
+                if (triggerPoseKnown)
+                    moved = RagdollTrigger.BodyMovement(triggerPoseMoved);
                 triggerPoseKnown = true;
-                if (known)
-                    motion = RagdollTrigger.BodyMotion(triggerPoseMoved, dt);
             }
 
             // The animation with the most weight is the one the pose mostly comes from.
@@ -264,6 +267,24 @@ public unsafe partial class Ragdoll
         {
             // Unreadable this frame; the trigger falls back on the clock if it stays that way.
         }
+    }
+
+    /// <summary>
+    /// The bones whose motion the start trigger watches: those the profile builds a rigid body for, less fingers and
+    /// toes, hair, cloth, soft tissue and weapons (see <see cref="RagdollTrigger.MotionBones"/>).
+    /// </summary>
+    private int[] SelectTriggerMotionBones(IHostSkeleton skel)
+    {
+        var profile = skeletonProfile;
+        var count = Math.Min(skel.BoneCount, skel.BoneNameCount);
+        var names = new string?[skel.BoneCount];
+        for (var i = 0; i < count; i++) names[i] = skel.BoneName(i);
+        var bodyBones = new System.Collections.Generic.List<string>();
+        foreach (var def in profile.BoneDefinitions)
+            if (def.Enabled && !def.SoftBody) bodyBones.Add(def.Name);
+        return RagdollTrigger.MotionBones(names, bodyBones, name =>
+            profile.Classes.Cloth.Matches(name) || profile.Classes.SoftTissue.Matches(name) ||
+            profile.Classes.Weapon.Matches(name) || profile.Digits.IsDigitBone(name) || profile.HairBones.IsHairBone(name));
     }
 
     private void SampleHandoffPose(float dt)

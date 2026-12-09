@@ -29,7 +29,8 @@ float Height(float into, float drop)
 // Seconds after death at which the trigger fires.
 float Run(RagdollTriggerMode mode, float fps, float fixedDelay = 1f, float drop = 0.8f, float stanceAt = 2.1f,
     bool animationReadable = true, bool heightReadable = true, float cutShortAt = float.MaxValue,
-    bool motionReadable = true, float pauseAt = float.MaxValue, float pauseFor = 0f, bool neverMoves = false)
+    bool motionReadable = true, float pauseAt = float.MaxValue, float pauseFor = 0f, bool neverMoves = false,
+    float easeFrom = float.MaxValue)
 {
     var trigger = new RagdollTrigger(mode, fixedDelay);
     var dt = 1f / fps;
@@ -46,16 +47,17 @@ float Run(RagdollTriggerMode mode, float fps, float fixedDelay = 1f, float drop 
             else animation = new RagdollAnimationSample(3, (into - DeathLength) % 2f, 2f);
         }
         float? height = heightReadable ? Height(MathF.Max(0f, into), drop) : null;
-        // How fast the body moves within itself: the stance breathes, the death moves (but for a pause), then lies still.
+        // How fast the body moves within itself: the stance breathes, the death moves (but for a pause; slowing
+        // down evenly to a stop from easeFrom, if given), then lies still. The trigger is given the distance moved.
         float? motion = null;
         if (motionReadable)
             motion = neverMoves ? 0.02f
                 : into < 0f ? 0.02f
                 : into >= pauseAt && into < pauseAt + pauseFor ? 0.01f
-                : into < StillFrom ? 1f
+                : into < StillFrom ? (into < easeFrom ? 1f : (StillFrom - into) / (StillFrom - easeFrom))
                 : into < DeathLength ? 0.005f
                 : 0.1f;
-        if (trigger.Update(dt, elapsed, animation, height, motion))
+        if (trigger.Update(dt, elapsed, animation, height, motion * dt))
             return elapsed;
     }
     return float.PositiveInfinity;
@@ -95,14 +97,26 @@ foreach (var fps in new[] { 30f, 60f, 144f })
     Console.WriteLine($"   landed: {landed:F3} s (down at {Blend + FallEnd:F2})");
     Check(landed >= Blend + FallEnd - 0.1f && landed < Blend + FallEnd + 0.35f, "did not fire shortly after landing");
 
+    // Near the end of the death animation (its last 2 s), a body that stops dead: a tenth of a second into the stillness.
     var still = Run(RagdollTriggerMode.Still, fps);
     Console.WriteLine($"   stopped moving: {still:F3} s (still from {Blend + StillFrom:F2}, animation ends at {deathEnds:F2})");
-    Check(still >= Blend + StillFrom + 0.3f - frame - 1e-4f && still < Blend + StillFrom + 0.3f + 2f * frame + 1e-4f, "did not fire three tenths of a second into the stillness");
+    Check(still >= Blend + StillFrom + 0.1f - frame - 1e-4f && still < Blend + StillFrom + 0.1f + 2f * frame + 1e-4f, "a sudden stop did not fire a tenth of a second into the stillness");
+    // A body that slows down to a stop: the frame its speed comes down to the still speed (0.03 m/s), no later.
+    var eased = Run(RagdollTriggerMode.Still, fps, easeFrom: 1f);
+    var easedStill = Blend + StillFrom - 0.03f * (StillFrom - 1f);
+    Console.WriteLine($"   slowing to a stop: {eased:F3} s (down to 0.03 m/s at {easedStill:F3}, stopped at {Blend + StillFrom:F2})");
+    Check(eased >= easedStill - 1e-4f && eased < easedStill + frame + 1e-4f, "a body slowing to a stop did not start on the frame it came to rest");
     // The stance it died in hardly moves: that is not the death having come to rest.
     Check(still > Blend + 1f, "the stance was taken for the body at rest");
-    // A pause in the middle of the death, shorter than that, is not its end.
-    var paused = Run(RagdollTriggerMode.Still, fps, pauseAt: 0.5f, pauseFor: 0.2f);
-    Check(MathF.Abs(paused - still) < 2f * frame + 1e-4f, $"a pause of 0.2 s in the death moved the start to {paused:F3}");
+    // A pause before the last 2 s of the death animation, however long, is not its end.
+    foreach (var pauseFor in new[] { 0.2f, 0.25f })
+    {
+        var paused = Run(RagdollTriggerMode.Still, fps, pauseAt: 0.05f, pauseFor: pauseFor);
+        Check(MathF.Abs(paused - still) < 2f * frame + 1e-4f, $"a pause of {pauseFor} s in the death moved the start to {paused:F3}");
+    }
+    // No death animation to time it by: three tenths of a second into the stillness.
+    var untimed = Run(RagdollTriggerMode.Still, fps, animationReadable: false);
+    Check(untimed >= Blend + StillFrom + 0.3f - frame - 1e-4f && untimed < Blend + StillFrom + 0.3f + 2f * frame + 1e-4f, $"without an animation: fired at {untimed:F3}");
     // A death that never moves the body: the animation running out ends the wait.
     var motionless = Run(RagdollTriggerMode.Still, fps, neverMoves: true);
     Check(motionless >= deathEnds - 1e-4f && motionless < deathEnds + 2f * frame + 1e-4f, $"a death without motion fired at {motionless:F3}, not when the animation ended");
@@ -149,13 +163,32 @@ Check(RagdollTrigger.Labels.Length == Enum.GetValues<RagdollTriggerMode>().Lengt
 Check(RagdollTrigger.ClampMode(-4) == RagdollTriggerMode.FixedDelay && RagdollTrigger.ClampMode(99) == RagdollTriggerMode.Still, "mode clamp");
 Check(!new RagdollTrigger(RagdollTriggerMode.FixedDelay, 1f).Automatic && new RagdollTrigger(RagdollTriggerMode.Landed, 1f).Automatic, "which modes are automatic");
 
-// How fast a body moves: the speed nine tenths of its bones are under.
+// How far a body moves: the distance nine tenths of its main bones are under.
 var moved = new float[100];
-for (var i = 0; i < 100; i++) moved[i] = i < 8 ? 0.01f : 0f;     // eight small bones settling
-Check(RagdollTrigger.BodyMotion(moved, 1f / 60f) is { } settling && settling < 0.01f, "a few bones moving were taken for the body moving");
-for (var i = 0; i < 100; i++) moved[i] = i < 20 ? 0.01f : 0f;    // an arm
-Check(RagdollTrigger.BodyMotion(moved, 1f / 60f) is { } arm && arm > 0.5f, "an arm moving was not taken for the body moving");
-Check(RagdollTrigger.BodyMotion(moved, 0f) == null && RagdollTrigger.BodyMotion(Span<float>.Empty, 1f) == null, "motion from nothing");
+for (var i = 0; i < 100; i++) moved[i] = i < 8 ? 0.01f : 0f;     // eight bones
+Check(RagdollTrigger.BodyMovement(moved) is { } settling && settling < 0.001f, "a few bones moving were taken for the body moving");
+for (var i = 0; i < 100; i++) moved[i] = i < 20 ? 0.01f : 0f;    // a limb
+Check(RagdollTrigger.BodyMovement(moved) is { } arm && arm > 0.009f, "a limb moving was not taken for the body moving");
+Check(RagdollTrigger.BodyMovement(Span<float>.Empty) == null, "movement of nothing");
+
+// The bones watched: those with a rigid body, less the loose ones; without a rig, every bone that is not loose.
+{
+    bool Loose(string n) => n.StartsWith("cloth_") || n.StartsWith("finger_") || n.StartsWith("hair_");
+    var names = new[] { "pelvis", "spine", "cloth_a", "finger_a", "hair_a", "head", "twist_helper", null };
+    var rigid = RagdollTrigger.MotionBones(names, new[] { "pelvis", "spine", "head", "cloth_a", "finger_a" }, Loose);
+    Check(rigid.SequenceEqual(new[] { 0, 1, 5 }), $"rigid motion bones: {string.Join(",", rigid)}");
+    var unrigged = RagdollTrigger.MotionBones(names, new[] { "tail" }, Loose);
+    Check(unrigged.SequenceEqual(new[] { 0, 1, 5, 6 }), $"motion bones without a rig: {string.Join(",", unrigged)}");
+    var bare = RagdollTrigger.MotionBones(new[] { "cloth_a", "hair_a" }, Array.Empty<string>(), Loose);
+    Check(bare.SequenceEqual(new[] { 0, 1 }), "a skeleton of loose bones: all of them");
+}
+
+// Recorded deaths, when given: replayed through the trigger (see RecordedDeaths.cs).
+var recordings = args.Where(a => !a.StartsWith('-')).ToArray();
+if (recordings.Length > 0)
+    failures += RecordedDeaths.Run(recordings);
+else
+    Console.WriteLine("Recorded deaths: none given (pass .rgdrec files or a folder of them), skipped.");
 
 Console.WriteLine(failures == 0 ? "RagdollTrigger: all checks passed." : $"RagdollTrigger: {failures} check(s) FAILED.");
 return failures;

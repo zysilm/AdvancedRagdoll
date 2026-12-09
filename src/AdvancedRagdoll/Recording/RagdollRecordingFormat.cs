@@ -209,7 +209,8 @@ internal enum RecordType : ushort
     RenderFrame = 30,
 
     /// <summary>hasAnimation:bool, animation:u64, localTime:f32, duration:f32, hasMiddleHeight:bool, middleHeight:f32,
-    /// hasMotion:bool, motion:f32. What the start trigger was given this frame.</summary>
+    /// hasMoved:bool, moved:f32 (metres the body's main bones moved since the frame before; a speed in m/s in
+    /// recordings made before library 0.1.0-beta.9). What the start trigger was given this frame.</summary>
     TriggerInputs = 31,
 
     /// <summary>Unused (the decision is a Decision record with site "ShouldStartPhysics").</summary>

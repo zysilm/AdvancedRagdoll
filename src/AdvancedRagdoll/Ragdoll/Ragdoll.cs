@@ -68,7 +68,10 @@ public unsafe partial class Ragdoll : IDisposable
     private float activationDelay;
     // Decides the moment physics takes over from the death animation (see RagdollTrigger).
     private RagdollTrigger? trigger;
-    // The pose the trigger last saw, to tell how fast the body is moving.
+    // The pose the trigger last saw, to tell how fast the body is moving: the positions of the bones
+    // whose motion is the body's (RagdollTrigger.MotionBones), chosen once per skeleton.
+    private int[] triggerMotionBones = Array.Empty<int>();
+    private int triggerMotionBoneCount = -1;
     private Vector3[] triggerPosePositions = Array.Empty<Vector3>();
     private float[] triggerPoseMoved = Array.Empty<float>();
     private bool triggerPoseKnown;

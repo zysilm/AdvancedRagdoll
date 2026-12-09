@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System;
+using System.Collections.Generic;
 
 namespace AdvancedRagdoll;
 
@@ -19,7 +20,10 @@ public enum RagdollTriggerMode
     FallingFastest,
     /// <summary>Once the body has come down and stopped falling.</summary>
     Landed,
-    /// <summary>Once the death animation has moved the body and the body has all but stopped moving.</summary>
+    /// <summary>
+    /// The frame the death animation stops moving the body: once its main bones have moved, on the frame their
+    /// slowing motion comes to a standstill near the end of the death animation (see <see cref="RagdollTrigger"/>).
+    /// </summary>
     Still,
 }
 
@@ -29,8 +33,8 @@ public enum RagdollTriggerMode
 internal readonly record struct RagdollAnimationSample(nint Id, float Time, float Duration);
 
 /// <summary>
-/// Decides the moment ragdoll physics starts. Fed once a frame with what the death animation is doing
-/// and how high the body's middle is; says when to start. Pure: no game access.
+/// Decides the moment ragdoll physics starts. Fed once a frame with what the death animation is doing,
+/// how high the body's middle is and how far its main bones moved; says when to start. Pure: no game access.
 /// </summary>
 internal sealed class RagdollTrigger
 {
@@ -62,12 +66,36 @@ internal sealed class RagdollTrigger
     // Landed: the middle has come down by a quarter of its height and is hardly moving.
     private const float LandedDropShare = 0.25f;
     private const float RestingFall = 0.15f;       // m/s
-    // Still: the body has moved at least this fast since death (the stance it died in hardly
-    // moves, and is not the death having played out), and has then moved no faster than the
-    // still speed for the still time: longer than a pause in the middle of a death.
+    // Still. Speeds are those of the body's main bones (MotionBones, BodyMovement), per second of the
+    // death animation's own clock, so a hitch in the frame rate does not read as a burst of speed.
+    // The body has moved at least this fast since death (the stance it died in hardly moves, and is
+    // not the death having played out).
     private const float MovingSpeed = 0.3f;        // m/s
-    private const float StillSpeed = 0.06f;        // m/s
+    // At or under this the body has stopped. On the recorded deaths the motion running down crosses
+    // it the frame before the last visible movement (what is left creeps at 1-2 cm/s), while the
+    // slowest phase seen in the middle of a death (a slow kneel) stays at 0.095 m/s and up.
+    private const float StillSpeed = 0.03f;        // m/s
+    // Inside the last seconds of a death animation followed from its start the moment is predicted:
+    // physics takes over on the very frame a motion that has been slowing down first comes down to
+    // the still speed, so the pose never visibly freezes. Before that window only the animation
+    // ending starts it, however slowly the death moves: a long slow slide is not its end. The
+    // recorded deaths come to rest 1.4 s before their animation ends; their slow phase ends 2.8 s
+    // before it.
+    private const float EndWindowSeconds = 2f;
+    // Slowing down: the speed now is clearly under the speed this long ago, which is clearly under the
+    // speed twice as long ago (three animation frames apart: single frames are noisy). The recorded
+    // deaths lose 40% a span as they come to rest.
+    private const float FallingSpan = 0.1f;
+    private const float FallingShare = 0.9f;
+    // A body that stops without slowing down first, or is already still when the window opens:
+    // still for this long (three animation frames).
+    private const float ConfirmSeconds = 0.1f;
+    // With no death animation followed from its start to time it by, the stillness must last this
+    // long: longer than a pause in the middle of a death.
     private const float StillSeconds = 0.3f;
+    // A step of the animation clock is believed only up to this; beyond it, or when the clock does
+    // not run on (a loop, a seek, another animation, a clock stopped at the end), the frame's time is used.
+    private const float MaxClockStep = 0.25f;
     // With nothing to read, wait this long before giving up on reading it.
     private const float UnreadableGrace = 1f;
 
@@ -84,6 +112,9 @@ internal sealed class RagdollTrigger
 
     private bool motionSeen, hasMoved;
     private float stillFor;
+    private float motionClock, speed = float.PositiveInfinity;
+    private float speedOneSpanAgo = float.NaN, speedTwoSpansAgo = float.NaN;
+    private readonly Queue<(float Clock, float Speed)> recentSpeeds = new();
 
     public RagdollTrigger(RagdollTriggerMode mode, float fixedDelay)
     {
@@ -101,17 +132,19 @@ internal sealed class RagdollTrigger
     /// <param name="elapsed">Seconds since death, including this frame.</param>
     /// <param name="animation">The dominant animation, or null when it cannot be read.</param>
     /// <param name="middleHeight">Height of the body's middle above its own ground, in metres, or null.</param>
-    /// <param name="motion">How fast the body is moving within itself, metres a second (see <see cref="BodyMotion"/>), or null.</param>
-    public bool Update(float dt, float elapsed, RagdollAnimationSample? animation, float? middleHeight, float? motion = null)
+    /// <param name="moved">How far the body moved within itself since the frame before, in metres
+    /// (see <see cref="BodyMovement"/>), or null.</param>
+    public bool Update(float dt, float elapsed, RagdollAnimationSample? animation, float? middleHeight, float? moved = null)
     {
         if (elapsed >= MaximumWait)
             return true;
         if (mode == RagdollTriggerMode.FixedDelay)
             return elapsed >= fixedDelay;
 
+        var step = ClockStep(dt, animation);
         var animationEnded = TrackAnimation(animation);
         TrackHeight(dt, middleHeight);
-        TrackMotion(dt, motion);
+        var cameToRest = TrackMotion(step, moved);
 
         switch (mode)
         {
@@ -134,7 +167,16 @@ internal sealed class RagdollTrigger
                     return true;
                 break;
             case RagdollTriggerMode.Still:
-                if (hasMoved && stillFor >= StillSeconds)
+                if (!hasMoved)
+                    break;
+                if (trackedFromStart)
+                {
+                    // Timed by the death animation: only near its end, and then at once.
+                    if (trackedDuration - trackedTime <= EndWindowSeconds &&
+                        ((cameToRest && SlowingDown) || stillFor >= ConfirmSeconds))
+                        return true;
+                }
+                else if (stillFor >= StillSeconds)
                     return true;
                 break;
         }
@@ -181,28 +223,94 @@ internal sealed class RagdollTrigger
     }
 
     /// <summary>
-    /// How fast a body is moving within itself, for <see cref="Update"/>: given how far each of its
-    /// bones has moved since the frame before, in its own space, the speed nine tenths of them
-    /// are under. So a body counts as moving while a limb of it moves, and as still while only
-    /// a few small bones do (cloth and hair settling).
+    /// How far a body moved within itself, for <see cref="Update"/>: given how far each of its main
+    /// bones (<see cref="MotionBones"/>) moved since the frame before, in its own space, the distance
+    /// nine tenths of them are under. So the body counts as moving while a limb moves.
     /// </summary>
     /// <param name="moved">Metres each bone moved; reordered by the call.</param>
-    public static float? BodyMotion(Span<float> moved, float dt)
+    public static float? BodyMovement(Span<float> moved)
     {
-        if (moved.Length == 0 || dt <= 1e-5f) return null;
+        if (moved.Length == 0) return null;
         moved.Sort();
-        var speed = moved[Math.Min(moved.Length - 1, (int)(0.9f * moved.Length))] / dt;
-        return float.IsFinite(speed) ? speed : null;
+        var distance = moved[Math.Min(moved.Length - 1, (int)(0.9f * moved.Length))];
+        return float.IsFinite(distance) ? distance : null;
     }
 
-    private void TrackMotion(float dt, float? motion)
+    /// <summary>
+    /// The bones whose motion is the body's, for <see cref="BodyMovement"/>: the skeleton's bones that
+    /// carry a rigid body of the rig, less the loose ones (fingers and toes, hair, cloth, soft tissue,
+    /// weapons: they keep settling, and the finger bones of one hand alone are more than a tenth of a
+    /// skeleton). With fewer than three of those (a skeleton without a hand-made rig), every bone that
+    /// is not loose; with fewer than three of those, every bone.
+    /// </summary>
+    /// <param name="names">The skeleton's bone names, by index (null where unreadable).</param>
+    /// <param name="bodyBones">The names of the bones the rig builds a rigid body for.</param>
+    /// <param name="loose">Whether a bone is loose.</param>
+    public static int[] MotionBones(IReadOnlyList<string?> names, IEnumerable<string> bodyBones, Func<string, bool> loose)
     {
-        if (motion is not { } speed || !float.IsFinite(speed))
-            return;
-        motionSeen = true;
-        hasMoved |= speed >= MovingSpeed;
-        stillFor = speed <= StillSpeed ? stillFor + MathF.Max(0f, dt) : 0f;
+        var body = new HashSet<string>(bodyBones, StringComparer.Ordinal);
+        var chosen = new List<int>();
+        for (var i = 0; i < names.Count; i++)
+            if (names[i] is { } name && body.Contains(name) && !loose(name))
+                chosen.Add(i);
+        if (chosen.Count < 3)
+        {
+            chosen.Clear();
+            for (var i = 0; i < names.Count; i++)
+                if (names[i] is { } name && !loose(name))
+                    chosen.Add(i);
+        }
+        if (chosen.Count < 3)
+        {
+            chosen.Clear();
+            for (var i = 0; i < names.Count; i++) chosen.Add(i);
+        }
+        return chosen.ToArray();
     }
+
+    /// <summary>
+    /// The time this frame's motion took: the step of the dominant animation's clock while the same
+    /// animation runs on, the frame's own time otherwise. Read before <see cref="TrackAnimation"/>.
+    /// </summary>
+    private float ClockStep(float dt, RagdollAnimationSample? sample)
+    {
+        if (sample is { } animation && animationSeen && animation.Id == trackedAnimation && float.IsFinite(animation.Time))
+        {
+            var step = animation.Time - trackedTime;
+            if (step > 1e-5f && step <= MaxClockStep)
+                return step;
+        }
+        return MathF.Max(0f, dt);
+    }
+
+    /// <summary>Follows the body's speed; true on the frame it first comes down to the still speed.</summary>
+    private bool TrackMotion(float step, float? moved)
+    {
+        if (moved is not { } distance || !float.IsFinite(distance) || step <= 1e-5f)
+            return false;
+        var now = distance / step;
+        motionSeen = true;
+        hasMoved |= now >= MovingSpeed;
+        stillFor = now <= StillSpeed ? stillFor + step : 0f;
+        var cameToRest = now <= StillSpeed && speed > StillSpeed;
+        speed = now;
+
+        // The speeds one and two falling spans ago, for SlowingDown.
+        motionClock += step;
+        recentSpeeds.Enqueue((motionClock, now));
+        while (recentSpeeds.Count > 0 && recentSpeeds.Peek().Clock < motionClock - 2f * FallingSpan - MaxClockStep)
+            recentSpeeds.Dequeue();
+        speedOneSpanAgo = speedTwoSpansAgo = float.NaN;
+        foreach (var (clock, past) in recentSpeeds)
+        {
+            if (clock <= motionClock - 2f * FallingSpan + 1e-4f) speedTwoSpansAgo = past;
+            if (clock <= motionClock - FallingSpan + 1e-4f) speedOneSpanAgo = past;
+        }
+        return cameToRest;
+    }
+
+    /// <summary>The speed has been coming down: now clearly under what it was a falling span ago, and that clearly under two spans ago.</summary>
+    private bool SlowingDown => speed < FallingShare * speedOneSpanAgo && speedOneSpanAgo < FallingShare * speedTwoSpansAgo;
 
     private void TrackHeight(float dt, float? middleHeight)
     {
