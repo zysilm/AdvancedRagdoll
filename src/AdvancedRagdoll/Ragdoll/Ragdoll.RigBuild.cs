@@ -149,6 +149,7 @@ public unsafe partial class Ragdoll
                 NpcCollisionKinematicBodies = npcCollisionKinematicBodyHandles,
                 MeshPieceBodies = characterColliders.MeshPieceBodyHandles,
                 SupportWeights = characterColliders.SupportWeights,
+                GroundedBodies = corpseTraversal.GroundedBodies,
                 NpcTraversalGhostKinematicBodies = npcTraversalGhostKinematicBodyHandles,
                 NpcTraversalDynamicBodies = npcTraversalDynamicBodyHandles,
                 SoftBodyBodies = rigBuilder.SoftBodyBodies,

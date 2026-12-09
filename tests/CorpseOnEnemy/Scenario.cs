@@ -62,12 +62,12 @@ internal sealed class Metrics
 
     // The root-lift table (--lift): the walk-over and the self-lift checks.
     public const string LiftHeader =
-        "run                                        | lift   | coll      | disp cm | peak cm/s | push N | side | lift max/end cm | @contact cm (share) | from s | v max m/s | jerk mm | pen max | jitter";
+        "run                                        | lift   | coll      | disp cm | peak cm/s | push N | side | lift max/end cm | @contact cm (share) | from s | v max m/s | jerk mm | pen max | jitter | load cm";
 
     public string LiftRow(string label) =>
         $"{label,-42} | {Scenario.Lift,-6} | {Colliders,-9} | {DriftNet,7:F1} | {DriftPath,9:F0} | {PushMax,6:F0} | {(float.IsNaN(SideFrac) ? "  - " : (SideFrac * 100).ToString("F0") + "%"),4} | " +
         $"{LiftMax,6:F1}/{LiftFinal,5:F1}    | {(float.IsNaN(LiftAtContact) ? "   -" : LiftAtContact.ToString("F1")),5} ({(float.IsNaN(LiftRise) ? " - " : (LiftRise * 100).ToString("F0") + "%"),4})       | " +
-        $"{(float.IsNaN(LiftStartedAt) ? "  - " : LiftStartedAt.ToString("F2")),6} | {LiftSpeedMax,9:F2} | {LiftJerk,7:F2} | {PenMax,7:F1} | {(float.IsNaN(Jitter) ? "   -" : Jitter.ToString("F2")),6}";
+        $"{(float.IsNaN(LiftStartedAt) ? "  - " : LiftStartedAt.ToString("F2")),6} | {LiftSpeedMax,9:F2} | {LiftJerk,7:F2} | {PenMax,7:F1} | {(float.IsNaN(Jitter) ? "   -" : Jitter.ToString("F2")),6} | {LoadMax,5:F1}";
 }
 
 /// <summary>How the host raises the enemy's root for a corpse (--lift): None (enemies today, bar the humanoid foot
@@ -437,7 +437,7 @@ internal static class Scenario
         // --- Walk-over: corpse displacement over the whole walk (cm) and its peak horizontal speed (cm/s); the push (peak
         // horizontal force through the walker's contacts, N) and the share of sideways contacts while walking.
         var substepDt = (1f / 60f) / MathF.Max(1, (SimulationProperty.GetValue(ragdoll) as Simulation)?.Solver.SubstepCount ?? 1);
-        if (motion == Motion.WalkOver)
+        if (motion is Motion.WalkOver or Motion.WalkStop)
         {
             var w0 = Math.Max(1, (int)(EnemyRig.WalkStartTime * fps) - 1);
             m.DriftNet = new Vector2(com[frames - 1].X - com[w0].X, com[frames - 1].Z - com[w0].Z).Length() * 100f;
@@ -458,7 +458,7 @@ internal static class Scenario
                     all++;
                     if (MathF.Abs(c.NormalIntoCorpse.Y) < 0.5f) side++;
                 }
-                if (walking[f] || motion != Motion.WalkOver) m.PushMax = MathF.Max(m.PushMax, new Vector2(force.X, force.Z).Length());
+                if (t[f] >= EnemyRig.WalkStartTime || motion is not (Motion.WalkOver or Motion.WalkStop)) m.PushMax = MathF.Max(m.PushMax, new Vector2(force.X, force.Z).Length());
             }
             if (all > 0) m.SideFrac = side / (float)all;
         }
@@ -476,7 +476,7 @@ internal static class Scenario
                 m.LiftSpeedMax = MathF.Max(m.LiftSpeedMax, MathF.Abs(speed));
                 if (f > 1) { jerk += (speed - prevSpeed) * (speed - prevSpeed); nj++; }
                 prevSpeed = speed;
-                if (motion == Motion.WalkOver && float.IsNaN(m.LiftAtContact) && walking[f] && contacts[f].Any(c => c.Depth > -0.002f))
+                if (motion is Motion.WalkOver or Motion.WalkStop && float.IsNaN(m.LiftAtContact) && walking[f] && contacts[f].Any(c => c.Depth > -0.002f))
                     m.LiftAtContact = liftSeries[f - 1] * 100f;
             }
             m.LiftFinal = liftSeries[frames - 1] * 100f;

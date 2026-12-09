@@ -1071,6 +1071,73 @@ public unsafe partial class Ragdoll
             return lyingBodies.Contains(body.Value);
         }
 
+        // ---- Whether the corpse lies on the ground (not carried by a character) ----
+        //
+        // A character's collider is a support (the ground's firm material, and the load hold that keeps its bones still)
+        // only for a corpse it actually carries: one held up off the ground. A corpse lying on the ground (most of its
+        // mass) that a walker's foot or shin pokes under or presses against keeps the soft material and loads nothing:
+        // as a support, the firm recovery pushed the overlap apart at once, so a corpse a walker had stepped into was
+        // shoved away a moment after the walker stopped (the support blend), while the load hold froze the walker's legs.
+        // Decided after every physics step, for the next step's contacts and the host's load query.
+
+        /// <summary>The gap (m) between a body's lowest point and the static ground under it, at most, for the body to be
+        /// on the ground (the lying test's own gap).</summary>
+        private const float GroundedGap = LyingGroundGap;
+        /// <summary>The share of the corpse's mass that must be on the ground for the corpse to lie on the ground.</summary>
+        private const float GroundedMassShare = 0.5f;
+        private readonly HashSet<int> groundedBodies = new();
+
+        /// <summary>Bodies on the ground after the last step (read by the narrow phase and the load measure).</summary>
+        internal HashSet<int> GroundedBodies => groundedBodies;
+
+        /// <summary>After a physics step, when characters collide with the ragdoll: whether the corpse lies on the ground (then
+        /// every body of it is in the set, else none).
+        /// Without colliding characters nothing reads it, and it is left empty.</summary>
+        internal void UpdateGrounded(bool charactersCollide)
+        {
+            groundedBodies.Clear();
+            if (!charactersCollide || simulation == null) return;
+            // The corpse as a whole: on the ground when most of its mass is (each body's lowest point close over the
+            // static ground). A corpse draped over a back keeps its dangling limbs supported by the character too, as
+            // before; one lying on the ground has none of its bodies carried by a character poking under it.
+            float total = 0f, onGround = 0f;
+            foreach (var rb in ragdollBones)
+            {
+                try
+                {
+                    if (!simulation.Bodies.BodyExists(rb.BodyHandle)) continue;
+                    var mass = MathF.Max(0f, rb.Mass);
+                    total += mass;
+                    if (TryGroundUnder(simulation.Bodies.GetBodyReference(rb.BodyHandle), GroundedGap, out _, out _))
+                        onGround += mass;
+                }
+                catch
+                {
+                    // Unreadable this step: counted as not on the ground.
+                }
+            }
+            if (!(total > 0f) || onGround < GroundedMassShare * total) return;
+            foreach (var rb in ragdollBones) groundedBodies.Add(rb.BodyHandle.Value);
+        }
+
+        /// <summary>The static ground under a body's lowest point, within <paramref name="gap"/> of it: the gap and how
+        /// high the body's top is over that ground.</summary>
+        private bool TryGroundUnder(BodyReference body, float gap, out float bottomGap, out float topHeight)
+        {
+            bottomGap = topHeight = float.NaN;
+            var bounds = body.BoundingBox;
+            var center = body.Pose.Position;
+            // A short ray down from a little above the lowest point.
+            const float above = 0.25f;
+            var hit = new StaticGroundHit { T = float.MaxValue };
+            simulation!.RayCast(new Vector3(center.X, bounds.Min.Y + above, center.Z), -Vector3.UnitY, above + gap, ref hit);
+            if (hit.T == float.MaxValue) return false;
+            var groundY = bounds.Min.Y + above - hit.T;
+            bottomGap = bounds.Min.Y - groundY;
+            topHeight = bounds.Max.Y - groundY;
+            return true;
+        }
+
         private void RefreshLying()
         {
             lyingDirty = false;
@@ -1088,16 +1155,9 @@ public unsafe partial class Ragdoll
                     var speed = body.Velocity.Linear.Length();
                     var limit = lyingBodies.Contains(rb.BodyHandle.Value) ? LyingMaxSpeedHeld : LyingMaxSpeed;
                     if (!(speed <= limit)) continue;
-                    var bounds = body.BoundingBox;
-                    var center = body.Pose.Position;
-                    // The static ground under its lowest point: a short ray down from a little above that point.
-                    const float above = 0.25f;
-                    var hit = new StaticGroundHit { T = float.MaxValue };
-                    simulation.RayCast(new Vector3(center.X, bounds.Min.Y + above, center.Z), -Vector3.UnitY,
-                        above + LyingGroundGap, ref hit);
-                    if (hit.T == float.MaxValue) continue;
-                    // Low: its top no higher than LyingMaxTop over that ground (a raised knee or a body sitting up is not a step).
-                    if (bounds.Max.Y - (bounds.Min.Y + above - hit.T) > LyingMaxTop) continue;
+                    // The static ground close under its lowest point, and low: its top no higher than LyingMaxTop over
+                    // that ground (a raised knee or a body sitting up is not a step).
+                    if (!TryGroundUnder(body, LyingGroundGap, out _, out var top) || top > LyingMaxTop) continue;
                     if (IsHeldUpByCharacter(rb.BodyHandle)) continue;
                     lyingScratch.Add(rb.BodyHandle.Value);
                 }

@@ -370,6 +370,9 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     // triangle mesh per bone, and those of them that are a support surface right now (the ground's material).
     public HashSet<int>? MeshPieceBodies;
     public Dictionary<int, float>? SupportWeights;
+    /// <summary>Ragdoll bodies on the ground after the last step (not carried by a character): a character's collider is never
+    /// a support for them (CorpseTraversal.UpdateGrounded).</summary>
+    public HashSet<int>? GroundedBodies;
     public HashSet<int>? NpcTraversalGhostKinematicBodies;
     public HashSet<int>? NpcTraversalDynamicBodies;
     public HashSet<int>? RestrictedStatics;
@@ -676,6 +679,7 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
         // The character's collider (kinematic).
         var kinematicIsA = pair.A.Mobility == CollidableMobility.Kinematic && NpcCollisionKinematicBodies != null && NpcCollisionKinematicBodies.Contains(pair.A.BodyHandle.Value);
         var kinematic = kinematicIsA ? pair.A : pair.B;
+        if (OnGround(kinematicIsA ? pair.B : pair.A)) return 0f;
         if (!supports.TryGetValue(kinematic.BodyHandle.Value, out var weight) || weight <= 0f) return 0f;
         var n = Vector3.Zero;
         for (var i = 0; i < manifold.Count; i++) n += manifold.GetNormal(i);
@@ -686,6 +690,11 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
         return weight * x * x * (3f - 2f * x);
     }
 
+    /// <summary>The other body of a character contact is a ragdoll body lying on the ground: the character does not carry it,
+    /// so its collider is no support for it (<see cref="GroundedBodies"/>).</summary>
+    private bool OnGround(CollidableReference body)
+        => body.Mobility == CollidableMobility.Dynamic && GroundedBodies is { Count: > 0 } grounded && grounded.Contains(body.BodyHandle.Value);
+
     private bool IsMeshPieceContact(CollidablePair pair, out float support)
     {
         support = 0f;
@@ -694,7 +703,7 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
         if (pair.A.Mobility == CollidableMobility.Kinematic && pieces.Contains(pair.A.BodyHandle.Value)) piece = pair.A.BodyHandle.Value;
         else if (pair.B.Mobility == CollidableMobility.Kinematic && pieces.Contains(pair.B.BodyHandle.Value)) piece = pair.B.BodyHandle.Value;
         else return false;
-        support = SupportWeights != null && SupportWeights.TryGetValue(piece, out var w) ? w : 0f;
+        support = SupportWeights != null && SupportWeights.TryGetValue(piece, out var w) && !OnGround(piece == pair.A.BodyHandle.Value ? pair.B : pair.A) ? w : 0f;
         return true;
     }
 

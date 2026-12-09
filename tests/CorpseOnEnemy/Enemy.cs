@@ -9,7 +9,7 @@ using CombatSimulator.Animation;
 using AdvancedRagdoll.Recording;
 using AdvancedRagdoll.Hosting;
 
-internal enum Motion { Still, Idle, IdleTurn, IdleStep, Walk, WalkOver }
+internal enum Motion { Still, Idle, IdleTurn, IdleStep, Walk, WalkOver, WalkStop }
 internal enum Placement { Draped, Settled, Lying, OnGround, Beside }
 
 /// <summary>One enemy: where its skeleton and model are, its draw scale, the bones its back/shoulders are found
@@ -42,7 +42,10 @@ internal sealed class EnemyRig
     public float Lift;
     public float WalkZ;
     public const float WalkSpeed = 1.4f;
-    public const float WalkStartTime = 2.5f;
+    // When the walk starts (s; --early-walk: 1.2, the corpse still settling) and, for WalkStop, where it pauses (root x, m)
+    // and for how long (s): its feet at the edge of, or on, the corpse.
+    public static float WalkStartTime = 2.5f;
+    public const float StopX = -0.3f, StopSeconds = 1.5f;
     public Vector3 Velocity;
     // Horizontal extent of the reference skeleton (m, drawn size): half its length (model Z) and half its width (model X).
     public float HalfLength, HalfWidth;
@@ -134,13 +137,19 @@ internal sealed class EnemyRig
         var walkX = Motion == Motion.Walk ? -2.5f + Math.Clamp(1.4f * (t - 2f), 0f, 5f) : 0f;
         RootPosition = new Vector3(walkX, lift, step);
         Velocity = Vector3.Zero;
-        if (Motion == Motion.WalkOver)
+        if (Motion is Motion.WalkOver or Motion.WalkStop)
         {
             // Walk-over: facing +X, crossing x = 0 on the line z = WalkZ at WalkSpeed from WalkStartTime, from far enough
             // that its front starts 1.5 m short of the corpse, as far past.
             var start = -(HalfLength + 1.5f);
             var travel = WalkSpeed * (t - WalkStartTime);
             var walking = travel > 0f && travel < -2f * start;
+            if (Motion == Motion.WalkStop)
+            {
+                // Walks up to StopX, stands there StopSeconds (idling), then walks on.
+                var reach = StopX - start;
+                if (travel > reach) { var paused = travel < reach + WalkSpeed * StopSeconds; travel = paused ? reach : travel - WalkSpeed * StopSeconds; walking = !paused && travel < -2f * start; }
+            }
             RootRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f);
             RootPosition = new Vector3(start + Math.Clamp(travel, 0f, -2f * start), 0f, WalkZ);
             if (walking) Velocity = new Vector3(WalkSpeed, 0f, 0f);

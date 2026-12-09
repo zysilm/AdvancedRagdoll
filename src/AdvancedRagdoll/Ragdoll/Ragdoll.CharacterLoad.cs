@@ -96,9 +96,12 @@ public unsafe partial class Ragdoll
         var bodies = simulation.Bodies;
         var impulseBuffer = new float[16];
         var solver = simulation.Solver;
+        var grounded = corpseTraversal.GroundedBodies;
         foreach (var rb in ragdollBones)
         {
             if (!bodies.BodyExists(rb.BodyHandle)) continue;
+            // A body lying on the ground is not carried, whatever pokes under it (a walker's foot or shin).
+            if (grounded.Contains(rb.BodyHandle.Value)) continue;
             ref var location = ref bodies.HandleToLocation[rb.BodyHandle.Value];
             ref var constraints = ref bodies.Sets[location.SetIndex].Constraints[location.Index];
             for (var c = 0; c < constraints.Count; c++)
@@ -231,7 +234,9 @@ public unsafe partial class Ragdoll
 
         // Load per bone, then the hold targets (loaded bones and, less, their parents).
         var perBone = new float[count];
-        MeasureCharacterLoads(state, perBone);
+        // While the corpse is grabbed it hangs from the grab, not on the character: no load (a held arm moving the corpse
+        // about was frozen by the hold).
+        if (grabSlots.Count == 0) MeasureCharacterLoads(state, perBone);
         var loadBlend = 1f - MathF.Exp(-dt / LoadFilterTime);
         for (var b = 0; b < count; b++) { load.Load[b] += (perBone[b] - load.Load[b]) * loadBlend; perBone[b] = load.Load[b]; }
         var holdTarget = new float[count];

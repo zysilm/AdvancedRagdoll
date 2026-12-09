@@ -44,6 +44,7 @@ for (var i = 0; i < args.Length; i++)
         case "--seeds": seeds = int.Parse(args[++i]); break;
         case "--lift": Scenario.Lift = Enum.Parse<LiftMode>(args[++i], true); break;
         case "--set": set = args[++i]; break;
+        case "--early-walk": EnemyRig.WalkStartTime = 1.2f; break;
     }
 }
 GameFiles.Init(sqpack);
@@ -73,7 +74,8 @@ if (set == "walkover")
     // across the legs (WalkZ, the label's last word).
     foreach (var def in enemies)
         foreach (var mesh in def.Mdl != null ? new[] { false, true } : new[] { false })
-            runs.Add((def, mesh, Placement.OnGround, Motion.WalkOver));
+            foreach (var motion in new[] { Motion.WalkOver, Motion.WalkStop })
+                runs.Add((def, mesh, Placement.OnGround, motion));
 }
 else if (set == "selflift")
 {
@@ -103,11 +105,11 @@ csv.AppendLine(Metrics.CsvHeader);
 Console.WriteLine();
 Console.WriteLine(liftTable ? Metrics.LiftHeader : Metrics.TableHeader);
 foreach (var run in runs)
-foreach (var line in run.Motion == Motion.WalkOver ? new[] { 0f, Scenario.LegsZ } : new[] { 0f })
+foreach (var line in run.Motion is Motion.WalkOver or Motion.WalkStop ? new[] { 0f, Scenario.LegsZ } : new[] { 0f })
 for (var variant = 0; variant < seeds; variant++)
 {
     Scenario.WalkZ = line;
-    var label = $"{run.Def.Name} {(run.Mesh ? "mesh" : "caps")} {run.Place}{(variant > 0 ? "#" + variant : "")} {run.Motion}{(run.Motion == Motion.WalkOver ? (line == 0f ? " torso" : " legs") : "")}";
+    var label = $"{run.Def.Name} {(run.Mesh ? "mesh" : "caps")} {run.Place}{(variant > 0 ? "#" + variant : "")} {run.Motion}{(run.Motion is Motion.WalkOver or Motion.WalkStop ? (line == 0f ? " torso" : " legs") : "")}";
     Scenario.Variant = variant;
     if (only != null && !label.Contains(only, StringComparison.OrdinalIgnoreCase)) continue;
     if (motionFilter != null && !motionFilter.Split(',').Contains(run.Motion.ToString())) continue;

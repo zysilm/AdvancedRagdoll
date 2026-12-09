@@ -221,6 +221,10 @@ public unsafe partial class Ragdoll
         costPhysicsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - physicsStart;
 
         CacheNpcTraversalProxyPoses();
+        // Which bodies lie on the ground (not carried): the next step's character contacts and the load query read it.
+        var charactersCollide = false;
+        foreach (var state in npcCollisionStates) if (!state.Parked) { charactersCollide = true; break; }
+        corpseTraversal.UpdateGrounded(charactersCollide);
 
         // Snap any soft-tissue body that diverged/NaN'd this frame back onto its anchor
         // BEFORE the write-back reads body poses — flung flesh must never reach the mesh.
