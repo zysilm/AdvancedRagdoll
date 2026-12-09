@@ -1,6 +1,6 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-// The host of the corpse-on-enemy test. Real game skeletons (read from the .sklb with
-// the hull-fit test's reader), an enemy animated by a synthesized idle, the corpse as the local player, the enemy as the
+// The host of the body-on-character test. Real game skeletons (read from the .sklb with
+// the hull-fit test's reader), an enemy animated by a synthesized idle, the ragdoll as the local player, the enemy as the
 // one combat target (the plugin passes its combat targets as collider candidates), and for exact character collision
 // the enemy's real model decoded with the plugin's capture decoder.
 using System;
@@ -166,7 +166,7 @@ internal sealed class SceneSkeletons : IHostSkeletonSource
     }
 }
 
-/// <summary>The corpse is the local player (object index 0, the only ragdoll that gets exact character collision);
+/// <summary>The ragdoll is the local player (object index 0, the only ragdoll that gets exact character collision);
 /// the enemy is an NPC with its draw scale.</summary>
 internal sealed class SceneActors(SceneSkeletons skeletons, nint player) : IHostActors
 {
@@ -212,7 +212,7 @@ internal sealed class SceneColliders(List<ColliderCandidate> targets) : IHostCol
 }
 
 /// <summary>The user's ragdoll settings that bear on this (from their CombatSimulator.json): character collision on,
-/// auto size, the collision mode under test, death guidance Auto, anatomical ROM off, exact ground on (no triangles
+/// auto size, the collision mode under test, guidance mode Auto, anatomical ROM off, exact ground on (no triangles
 /// offline, so the plane), terrain detection extended. Hair off (no hair skeleton offline), mesh LOD off (no LOD
 /// worker offline; the user has it on with 5.5 mm tolerance).</summary>
 internal sealed class SceneSettings : IHostSettingsSource

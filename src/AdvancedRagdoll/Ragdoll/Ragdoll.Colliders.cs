@@ -136,8 +136,8 @@ public unsafe partial class Ragdoll
         // How far from its root this character's collision has been seen to reach (metres, the
         // largest over the frames it was tracked). 0 until it has been tracked once.
         public float Reach;
-        // The character moving or turning as a whole (0..1, smoothed): its colliders stop being supports, so a corpse
-        // lying on it comes off on the low-friction material instead of being carried (tests/CorpseOnEnemy).
+        // The character moving or turning as a whole (0..1, smoothed): its colliders stop being supports, so a ragdoll
+        // lying on it comes off on the low-friction material instead of being carried (tests/BodyOnCharacter).
         public float Moving;
         public Vector3 SupportRoot;
         public Quaternion SupportRotation;
@@ -1196,14 +1196,14 @@ public unsafe partial class Ragdoll
         private const float KinematicTeleportSpeed = 60f; // m/s
 
         // Movement deadband for kinematic drives. It decides WAKING only: a collider that has not moved more than this
-        // from its anchor since it last woke the corpse does not wake it (and does not count as moving near it), so an
-        // idle NPC's breathing does not hold a settled corpse awake forever. The anchor is deliberately NOT advanced
+        // from its anchor since it last woke the ragdoll does not wake it (and does not count as moving near it), so an
+        // idle NPC's breathing does not hold a settled ragdoll awake forever. The anchor is deliberately NOT advanced
         // inside the band, so a slow creep accumulates and eventually registers as real motion.
         //
         // The velocity is not part of the band: it is always the motion since the previous frame's pose. Zeroing it
         // inside the band (as before) made a breathing collider move into what rests on it with no velocity, every
         // frame, and then hand over the whole accumulated millimetre as one frame's velocity when it left the band: a
-        // burst every few frames into an awake corpse (tests/CorpseOnEnemy).
+        // burst every few frames into an awake ragdoll (tests/BodyOnCharacter).
         private const float KinematicDeadbandPosSq = 1e-6f;              // (1 mm)²
         private const float KinematicDeadbandOrientationDot = 0.9999875f; // ≈0.6° of rotation
 

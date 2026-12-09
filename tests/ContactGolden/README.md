@@ -132,9 +132,9 @@ the golden files' line ends untouched.
 
 Regenerated for 0.1.0-beta.8: every scenario gained the `[Ragdoll Init] Joint frames:` log line, and the scenarios whose physics changed did so only because a skeleton without a reference pose (this synthetic humanoid) now takes its joint axes from the skeleton root's rotation instead of the facing yaw, which this host reports as 0 while the root is turned.
 
-Regenerated for 0.1.0-beta.9: `grab-slots-parking` and `strike-window-forced` only, the scenarios where the corpse touches
+Regenerated for 0.1.0-beta.9: `grab-slots-parking` and `strike-window-forced` only, the scenarios where the ragdoll touches
 the second character. A still character's collider is now a support (the ground's contact material, blended by how far
 the contact normal points up), and a collider's velocity is measured from its previous frame's pose. Every call, event,
-log line and grab slot is unchanged; the bodies part from frame 140 (`grab-slots-parking`: the released corpse is held
+log line and grab slot is unchanged; the bodies part from frame 140 (`grab-slots-parking`: the released ragdoll is held
 up by the standing grabber instead of sliding off it, so the later leg grab catches it elsewhere) and from frame 52
 (`strike-window-forced`: during the swing).

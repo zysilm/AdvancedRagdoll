@@ -1,5 +1,5 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-// One run (a corpse dropped onto an enemy, 10 s) and its measurements.
+// One run (a ragdoll dropped onto an enemy, 10 s) and its measurements.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -35,10 +35,10 @@ internal sealed class Metrics
     public float SupportedFrac;
     public float LoadMax;                                // cm, largest load offset the host applied
     public float DismountSpeed, DismountDv;              // after 5 s: peak body speed (m/s) and peak frame-to-frame velocity change (m/s)
-    // Root lift (the host raising the enemy onto the corpse, see Scenario.Lift): peak, last frame and at the first contact
+    // Root lift (the host raising the enemy onto the ragdoll, see Scenario.Lift): peak, last frame and at the first contact
     // (cm), the share of the peak reached by the first contact, the fastest rise or fall (m/s), RMS frame-to-frame change of
-    // the lift speed (mm/frame); side: share of the walker-corpse contacts facing sideways (normal under 30 deg from
-    // horizontal); push: peak horizontal force the walker put on the corpse (N).
+    // the lift speed (mm/frame); side: share of the walker-ragdoll contacts facing sideways (normal under 30 deg from
+    // horizontal); push: peak horizontal force the walker put on the ragdoll (N).
     public float LiftMax, LiftFinal, LiftAtContact = float.NaN, LiftRise = float.NaN, LiftSpeedMax, LiftJerk, SideFrac = float.NaN, PushMax;
     public float LiftStartedAt = float.NaN;           // s: first frame lifted over 1 cm
 
@@ -70,22 +70,14 @@ internal sealed class Metrics
         $"{(float.IsNaN(LiftStartedAt) ? "  - " : LiftStartedAt.ToString("F2")),6} | {LiftSpeedMax,9:F2} | {LiftJerk,7:F2} | {PenMax,7:F1} | {(float.IsNaN(Jitter) ? "   -" : Jitter.ToString("F2")),6} | {LoadMax,5:F1}";
 }
 
-/// <summary>How the host raises the enemy's root for a corpse (--lift): None (enemies today, bar the humanoid foot
-/// solver), Probe (allies today: the walkable surface under the root, snapped to), FootIk (the humanoid foot solver's
-/// pelvis share, emulated on the ankle bones), Anchor (Enemy Control's retained support query), Step (the plugin's shared
-/// CorpseStep with the look-ahead).</summary>
-internal enum LiftMode { None, Probe, FootIk, Anchor, Step }
-
-/// <summary>The plugin's corpse step surface, answered by the test's one ragdoll (the plugin asks every ragdoll the same).</summary>
-internal sealed class HarnessStepSurface(Ragdoll ragdoll, float maxClimb) : CombatSimulator.Combat.ICorpseStepSurface
-{
-    public bool TryStepHeight(nint walker, Vector3 from, Vector3 root, float terrainY, int pathSamples, out float rootY)
-        => ragdoll.TryPreviewNpcTraversalRootHeight(walker, root, terrainY, maxClimb, out rootY, from, pathSamples);
-}
+/// <summary>How the host raises the character's root for a ragdoll lying under it (--lift): None, Probe (the walkable
+/// surface under the root, snapped to), FootIk (a foot solver's pelvis share, emulated on the ankle bones), Anchor (a
+/// retained support query).</summary>
+internal enum LiftMode { None, Probe, FootIk, Anchor }
 
 internal static class Scenario
 {
-    private const nint CorpseActor = 0x1001;
+    private const nint BodyActor = 0x1001;
     private const nint EnemyActor = 0x3003;
     private const float Seconds = 10f;
     private const float Clearance = 0.6f;
@@ -96,10 +88,10 @@ internal static class Scenario
 
     private struct Contact
     {
-        public int Corpse, Enemy;
+        public int Body, Enemy;
         public float Depth;
         public float Impulse;                            // accumulated normal impulse of the last substep (N s)
-        public Vector3 NormalIntoCorpse, Point;
+        public Vector3 NormalIntoBody, Point;
     }
 
     private struct DownHit : IRayHitHandler
@@ -143,10 +135,10 @@ internal static class Scenario
     /// <summary>Walk-over crossing line (z, m): 0 across the torso, LegsZ across the thighs and knees.</summary>
     public static float WalkZ;
     public const float LegsZ = 0.7f;
-    /// <summary>Which perturbed drop (0: the nominal one; see Corpse.Build).</summary>
+    /// <summary>Which perturbed drop (0: the nominal one; see DroppedBody.Build).</summary>
     public static int Variant;
     private static readonly CharacterBoneOffset[] loadBuffer = new CharacterBoneOffset[512];
-    public static bool Trace = Environment.GetEnvironmentVariable("CORPSE_TRACE") == "1";
+    public static bool Trace = Environment.GetEnvironmentVariable("BODY_TRACE") == "1";
     private static string WorstJoint = "";
     public static Dictionary<int, string> BodyNames = new();
     private static string Name(int h) => BodyNames.TryGetValue(h, out var n) ? n : h.ToString();
@@ -168,7 +160,7 @@ internal static class Scenario
         {
             Skeletons = skeletons,
             World = new SyntheticWorld((_, _) => 0f),
-            Actors = new SceneActors(skeletons, CorpseActor),
+            Actors = new SceneActors(skeletons, BodyActor),
             Colliders = new SceneColliders(def.Name.StartsWith("ground", StringComparison.Ordinal) ? new List<ColliderCandidate>() : new List<ColliderCandidate> { new(EnemyActor, true, def.Name) }),
             Settings = settings,
             Log = new OutputLog(output),
@@ -177,25 +169,25 @@ internal static class Scenario
             Scheduler = new InlineScheduler(),
             Meshes = meshSource,
             PoseBoard = new RagdollPoseBoard(),
-            Build = new RagdollBuildInfo(false, true, "corpse-on-enemy"),
+            Build = new RagdollBuildInfo(false, true, "body-on-character"),
         }, NoCollapseProfiles.Instance, FfxivHumanoidProfile.Profile);
 
         // Probe: the enemy's actual colliders (capsules or mesh pieces, as this run builds them), ray cast straight down
-        // under every corpse bone, so the corpse starts exactly Clearance above whatever it will land on.
-        var probeCorpse = Corpse.Build(CorpseActor, placement, support, topEstimate + 3f, 0f);
-        skeletons.ByActor[CorpseActor] = probeCorpse;
+        // under every ragdoll bone, so the ragdoll starts exactly Clearance above whatever it will land on.
+        var probeBody = DroppedBody.Build(BodyActor, placement, support, topEstimate + 3f, 0f);
+        skeletons.ByActor[BodyActor] = probeBody;
         var probe = Make();
-        probe.Activate(CorpseActor, 0f, RagdollTriggerMode.FixedDelay);
+        probe.Activate(BodyActor, 0f, RagdollTriggerMode.FixedDelay);
         clock.Now += (long)MathF.Round(clock.Frequency / (float)fps);
         probe.OnRenderFrame();
         var probeSim = (Simulation)SimulationProperty.GetValue(probe)!;
         var probeEnemy = EnemyBodies(probe);
         var gap = float.MaxValue;
         var top = float.MinValue;
-        for (var i = 0; i < probeCorpse.BoneCount; i++)
+        for (var i = 0; i < probeBody.BoneCount; i++)
         {
-            if (!probeCorpse.Names[i].StartsWith("j_", StringComparison.Ordinal)) continue;
-            var p = probeCorpse.ModelPosition(i);
+            if (!probeBody.Names[i].StartsWith("j_", StringComparison.Ordinal)) continue;
+            var p = probeBody.ModelPosition(i);
             for (var ox = -1; ox <= 1; ox++)
                 for (var oz = -1; oz <= 1; oz++)
                 {
@@ -212,16 +204,16 @@ internal static class Scenario
         if (top == float.MinValue) { top = topEstimate; gap = 3f; }
         // Beside: lying on its back half a metre up, its spine just outside the enemy's flank (a little over it), so it falls
         // against the enemy's side and ends on the ground beside it.
-        var corpse = placement == Placement.OnGround
-            ? Corpse.Build(CorpseActor, Placement.OnGround, Vector3.Zero, 0f, 0.03f)
+        var dropped = placement == Placement.OnGround
+            ? DroppedBody.Build(BodyActor, Placement.OnGround, Vector3.Zero, 0f, 0.03f)
             : placement == Placement.Beside
-            ? Corpse.Build(CorpseActor, Placement.OnGround, new Vector3(enemy.HalfWidth + 0.12f, 0f, 0f), 0f, 0.5f)
-            : Corpse.Build(CorpseActor, placement, support, topEstimate + 3f - (gap - clearance), 0f, Variant);
+            ? DroppedBody.Build(BodyActor, Placement.OnGround, new Vector3(enemy.HalfWidth + 0.12f, 0f, 0f), 0f, 0.5f)
+            : DroppedBody.Build(BodyActor, placement, support, topEstimate + 3f - (gap - clearance), 0f, Variant);
         if (placement is Placement.OnGround or Placement.Beside) top = 0.4f; // supported = centre of mass above 0.2 m, i.e. always
-        skeletons.ByActor[CorpseActor] = corpse;
+        skeletons.ByActor[BodyActor] = dropped;
         output.Lines.Clear();
         var ragdoll = Make();
-        ragdoll.Activate(CorpseActor, 0f, RagdollTriggerMode.FixedDelay);
+        ragdoll.Activate(BodyActor, 0f, RagdollTriggerMode.FixedDelay);
 
         var m = new Metrics { Top = top };
         var frames = (int)(Seconds * fps);
@@ -248,8 +240,6 @@ internal static class Scenario
         var walking = new bool[frames];
         var scale = MathF.Max(1f, def.Scale);
         var maxClimb = 0.65f * MathF.Min(scale, 2f);
-        var step = new CombatSimulator.Combat.CorpseStep();
-        var stepSurface = new HarnessStepSurface(ragdoll, maxClimb);
         var anchorActive = false;
         var ankles = new[] { enemy.Skel.Index("j_asi_d_l"), enemy.Skel.Index("j_asi_d_r") };
 
@@ -266,14 +256,14 @@ internal static class Scenario
                 switch (Lift)
                 {
                     case LiftMode.Probe:
-                        // CombatCompanionManager.TryCrowdMove before: the surface under the root (CorpseModule's probe,
+                        // CombatCompanionManager.TryCrowdMove before: the surface under the root (the host's probe,
                         // 0.24 m times the draw scale), snapped to when it is up to 0.65 m above the ground.
                         lift = ragdoll.TryGetWalkableSurfaceHeight(ground, 0.24f * scale, out var sy) && sy > ground.Y && sy - ground.Y <= 0.65f
                             ? sy - ground.Y : 0f;
                         break;
                     case LiftMode.FootIk:
                     {
-                        // NpcCorpseFootIkSolver's pelvis share: per ankle the surface under it (same probe), the stance it
+                        // A foot solver's pelvis share: per ankle the surface under it (same probe), the stance it
                         // asks (gain + the lift already applied, when within 0.65 m times the scale), the smaller of two.
                         var need = new float[2];
                         for (var k = 0; k < 2; k++)
@@ -309,13 +299,10 @@ internal static class Scenario
                         }
                         break;
                     }
-                    case LiftMode.Step:
-                        lift = step.Update(stepSurface, EnemyActor, ground, enemy.Velocity, 0f, 0f, dt);
-                        break;
                 }
                 enemy.Lift = float.IsFinite(lift) ? MathF.Max(0f, lift) : 0f;
                 liftSeries[f] = enemy.Lift;
-                if (LiftTrace && f % 6 == 0) Console.WriteLine($"    t={t[f]:F2} lift={enemy.Lift * 100f:F1}cm target={step.Target * 100f:F1}cm root=({enemy.RootPosition.X:F2},{enemy.RootPosition.Z:F2}) v={enemy.Velocity.Length():F2}");
+                if (LiftTrace && f % 6 == 0) Console.WriteLine($"    t={t[f]:F2} lift={enemy.Lift * 100f:F1}cm root=({enemy.RootPosition.X:F2},{enemy.RootPosition.Z:F2}) v={enemy.Velocity.Length():F2}");
             }
             enemy.LoadOffsets.Clear();
             if (ApplyLoad)
@@ -347,7 +334,7 @@ internal static class Scenario
             }
             if (joints == null || f == 30) joints = Joints(sim);
 
-            // The corpse: every dynamic body (there are no external bodies in this scene).
+            // The ragdoll: every dynamic body (there are no external bodies in this scene).
             var massSum = 0f;
             var weighted = Vector3.Zero;
             for (var h = 0; h <= sim.Bodies.HandlePool.HighestPossiblyClaimedId; h++)
@@ -370,7 +357,7 @@ internal static class Scenario
             ReadContacts(sim, enemyBodies, contacts[f]);
             if (float.IsNaN(m.FirstContact) && contacts[f].Any(c => c.Depth > -0.005f)) m.FirstContact = t[f];
             ReadJoints(sim, joints, startRelative, out limit[f], out hinge[f], out stretch[f], out dev[f]);
-            if (Environment.GetEnvironmentVariable("CORPSE_TRACE_ENEMY") == "1" && f > 180 && f < 200)
+            if (Environment.GetEnvironmentVariable("BODY_TRACE_CHARACTER") == "1" && f > 180 && f < 200)
             {
                 var worst = enemyBodies!.Keys.Select(h => (h, sim.Bodies.GetBodyReference(new BodyHandle(h)))).OrderByDescending(x => x.Item2.Velocity.Angular.Length()).First();
                 var act = contacts[f].Where(c => c.Depth > -0.002f).Select(c => c.Enemy).Distinct();
@@ -379,7 +366,7 @@ internal static class Scenario
             if (Trace && f % (fps / 4) == 0)
             {
                 var act = contacts[f].Where(c => c.Depth > -0.002f).ToList();
-                var nAvg = act.Count > 0 ? act.Aggregate(Vector3.Zero, (s, c) => s + c.NormalIntoCorpse) / act.Count : Vector3.Zero;
+                var nAvg = act.Count > 0 ? act.Aggregate(Vector3.Zero, (s, c) => s + c.NormalIntoBody) / act.Count : Vector3.Zero;
                 Console.WriteLine($"    t={t[f]:F2} com=({com[f].X:F2},{com[f].Y:F2},{com[f].Z:F2}) pel=({pelvis[f].X:F2},{pelvis[f].Y:F2},{pelvis[f].Z:F2}) " +
                                   $"contacts={act.Count} maxDepth={(act.Count > 0 ? act.Max(c => c.Depth) : 0):F3} nAvg=({nAvg.X:F2},{nAvg.Y:F2},{nAvg.Z:F2}) " +
                                   $"lim={limit[f]:F0} hinge={hinge[f]:F0} stretch={stretch[f] * 100:F1}cm off={enemy.LoadDisplacement * 100:F2}cm n={enemy.LoadOffsets.Count} vmax={(velocities[f].Count > 0 ? velocities[f].Values.Max(v => v.Length()) : 0):F2}");
@@ -397,7 +384,7 @@ internal static class Scenario
         var fallFrame = float.IsNaN(m.FallOff) ? frames : (int)(m.FallOff * fps);
         m.SupportedFrac = fallFrame / (float)frames;
 
-        // --- Drift while supported (t >= 2 s), in the enemy root's frame (a turning or stepping enemy carries the corpse).
+        // --- Drift while supported (t >= 2 s), in the enemy root's frame (a turning or stepping enemy carries the ragdoll).
         var d0 = (int)(2f * fps);
         if (fallFrame - d0 > fps)
         {
@@ -423,7 +410,7 @@ internal static class Scenario
                 if (velocities[f - 1].TryGetValue(h, out var pv)) m.DismountDv = MathF.Max(m.DismountDv, (v - pv).Length());
             }
 
-        // --- Walk-through (drag check): how far the walking enemy moved the corpse on the ground (cm, world, from
+        // --- Walk-through (drag check): how far the walking enemy moved the ragdoll on the ground (cm, world, from
         // 1.5 s) into DriftNet, and its peak horizontal speed (cm/s) into DriftPath.
         if (motion == Motion.Walk)
         {
@@ -434,7 +421,7 @@ internal static class Scenario
                 m.DriftPath = MathF.Max(m.DriftPath, new Vector2(com[f].X - com[f - 1].X, com[f].Z - com[f - 1].Z).Length() * fps * 100f);
         }
 
-        // --- Walk-over: corpse displacement over the whole walk (cm) and its peak horizontal speed (cm/s); the push (peak
+        // --- Walk-over: ragdoll displacement over the whole walk (cm) and its peak horizontal speed (cm/s); the push (peak
         // horizontal force through the walker's contacts, N) and the share of sideways contacts while walking.
         var substepDt = (1f / 60f) / MathF.Max(1, (SimulationProperty.GetValue(ragdoll) as Simulation)?.Solver.SubstepCount ?? 1);
         if (motion is Motion.WalkOver or Motion.WalkStop)
@@ -453,10 +440,10 @@ internal static class Scenario
                 foreach (var c in contacts[f])
                 {
                     if (c.Depth <= -0.002f) continue;
-                    force += c.NormalIntoCorpse * (c.Impulse / substepDt);
+                    force += c.NormalIntoBody * (c.Impulse / substepDt);
                     if (!walking[f]) continue;
                     all++;
-                    if (MathF.Abs(c.NormalIntoCorpse.Y) < 0.5f) side++;
+                    if (MathF.Abs(c.NormalIntoBody.Y) < 0.5f) side++;
                 }
                 if (t[f] >= EnemyRig.WalkStartTime || motion is not (Motion.WalkOver or Motion.WalkStop)) m.PushMax = MathF.Max(m.PushMax, new Vector2(force.X, force.Z).Length());
             }
@@ -506,7 +493,7 @@ internal static class Scenario
             m.VelRms = (float)Math.Sqrt(sumV / Math.Max(1, nV)) * 100f;
             m.LiftOff = window.Count(f => !contacts[f].Any(c => c.Depth > -0.002f)) / (float)window.Count;
 
-            // Bob: the enemy bone carrying most of the contact, the mean contact point on it, its vertical motion vs the corpse.
+            // Bob: the enemy bone carrying most of the contact, the mean contact point on it, its vertical motion vs the ragdoll.
             var byBone = new Dictionary<int, int>();
             foreach (var f in window)
                 foreach (var c in contacts[f].Where(c => c.Depth > -0.002f))
@@ -515,16 +502,16 @@ internal static class Scenario
             {
                 var bone = byBone.MaxBy(kv => kv.Value).Key;
                 var anchor = Vector3.Zero; var count = 0;
-                var corpseBodies = new Dictionary<int, int>();
+                var droppedBodies = new Dictionary<int, int>();
                 foreach (var f in window)
                     foreach (var c in contacts[f].Where(c => c.Depth > -0.002f && enemyBodies![c.Enemy].Bone == bone))
                     {
                         Matrix4x4.Invert(boneWorld[f][bone], out var inv);
                         anchor += Vector3.Transform(c.Point, inv); count++;
-                        corpseBodies[c.Corpse] = corpseBodies.GetValueOrDefault(c.Corpse) + 1;
+                        droppedBodies[c.Body] = droppedBodies.GetValueOrDefault(c.Body) + 1;
                     }
                 anchor /= count;
-                var contactBody = corpseBodies.MaxBy(kv => kv.Value).Key;
+                var contactBody = droppedBodies.MaxBy(kv => kv.Value).Key;
                 var tw = window.Select(f => (double)t[f]).ToList();
                 var ys = window.Select(f => (double)Vector3.Transform(anchor, boneWorld[f][bone]).Y).ToList();
                 var (aS, pS) = LockIn(tw, ys, def.BreathHz);
@@ -545,9 +532,9 @@ internal static class Scenario
         {
             var active = contacts[f].Where(c => c.Depth > -0.002f).ToList();
             if (active.Count > 0) depths.Add(MathF.Max(0f, active.Max(c => c.Depth)));
-            var wedged = active.GroupBy(c => c.Corpse).Any(g =>
+            var wedged = active.GroupBy(c => c.Body).Any(g =>
             {
-                var ns = g.Select(c => c.NormalIntoCorpse).ToList();
+                var ns = g.Select(c => c.NormalIntoBody).ToList();
                 for (var i = 0; i < ns.Count; i++)
                     for (var j = i + 1; j < ns.Count; j++)
                         if (Vector3.Dot(ns[i], ns[j]) < -0.5f) return true;
@@ -616,7 +603,7 @@ internal static class Scenario
             var aEnemy = enemyBodies.ContainsKey(a);
             var bEnemy = enemyBodies.ContainsKey(b);
             if (aEnemy == bEnemy) continue;
-            var corpseIsA = !aEnemy;
+            var bodyIsA = !aEnemy;
             var posA = sim.Bodies.GetBodyReference(new BodyHandle(a)).Pose.Position;
             // Accumulated impulses: convex: tangent (2), one penetration per contact, twist; nonconvex: per contact
             // tangent (2), penetration.
@@ -632,9 +619,9 @@ internal static class Scenario
                 index++;
                 into.Add(new Contact
                 {
-                    Corpse = corpseIsA ? a : b, Enemy = corpseIsA ? b : a, Depth = depth,
+                    Body = bodyIsA ? a : b, Enemy = bodyIsA ? b : a, Depth = depth,
                     Impulse = slot < impulseBuffer.Length ? MathF.Max(0f, impulseBuffer[slot]) : 0f,
-                    NormalIntoCorpse = corpseIsA ? n : -n, Point = posA + offsetA,
+                    NormalIntoBody = bodyIsA ? n : -n, Point = posA + offsetA,
                 });
             }
             if (type == C1) { sim.Solver.GetDescription(handle, out Contact1 d); Add(d.Contact0.OffsetA, d.Contact0.PenetrationDepth, d.Normal); }

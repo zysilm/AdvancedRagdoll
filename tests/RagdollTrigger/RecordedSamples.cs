@@ -3,16 +3,16 @@ using AdvancedRagdoll;
 using AdvancedRagdoll.Recording;
 
 /// <summary>
-/// Replays deaths recorded in the game (.rgdrec, made with the trigger's inputs: any mode but the fixed delay)
+/// Replays collapses recorded in the game (.rgdrec, made with the trigger's inputs: any mode but the fixed delay)
 /// through the "stopped moving" trigger, frame by frame as the game gave them: the dominant animation, and the
 /// pose of the body skeleton before physics, from which the movement of the main bones is measured as the
 /// library does. Prints when the old rule (every bone, wall-clock speed, 0.06 m/s for 0.3 s) and the trigger
-/// start physics, in frames of the death animation, and checks that the trigger starts it after the last
-/// large motion of the death (never in its slow phase), within three animation frames of the body coming to
+/// start physics, in frames of the collapse animation, and checks that the trigger starts it after the last
+/// large motion of the collapse (never in its slow phase), within three animation frames of the body coming to
 /// rest, and no later than the old rule. The recordings are the user's own and are not in the repository:
 /// a missing one is skipped.
 /// </summary>
-internal static class RecordedDeaths
+internal static class RecordedSamples
 {
     private const float Fps = 30f;
     private const float MovingSpeed = 0.3f, StillSpeed = 0.03f;
@@ -75,7 +75,7 @@ internal static class RecordedDeaths
         {
             if (!File.Exists(file))
             {
-                Console.WriteLine($"Recorded death {Path.GetFileName(file)}: missing, skipped.");
+                Console.WriteLine($"Recorded sample {Path.GetFileName(file)}: missing, skipped.");
                 continue;
             }
             failures += Replay(file);
@@ -156,7 +156,7 @@ internal static class RecordedDeaths
         }
         if (names == null || !anyAnimation || frames.Count(f => f.Pose != null) < 30)
         {
-            Console.WriteLine($"Recorded death {name}: no animation or pose recorded before physics, skipped.");
+            Console.WriteLine($"Recorded sample {name}: no animation or pose recorded before physics, skipped.");
             return 0;
         }
 
@@ -217,7 +217,7 @@ internal static class RecordedDeaths
         }
         var recorded = frames.FindIndex(f => f.RecordedStart);
 
-        // The death's last large motion, the frame the body comes to rest after it, and its slow phase: the slowest
+        // The collapse's last large motion, the frame the body comes to rest after it, and its slow phase: the slowest
         // the main bones go between the first and the last large motion.
         var lastLarge = -1;
         for (var f = 1; f < count; f++) if (speedMain[f] >= MovingSpeed) lastLarge = f;
@@ -230,9 +230,9 @@ internal static class RecordedDeaths
             if (frames[f].Time > 0.5f && speedMain[f] < slowest) { slowest = speedMain[f]; slowestAt = f; }
 
         string When(int f) => f < 0 ? "never (before physics started)" :
-            $"t={frames[f].Time:F3} s (animation frame {frames[f].Time * Fps:F1}, {frames[f].Duration - frames[f].Time:F2} s before its end; {frames[f].Elapsed:F2} s after death)";
+            $"t={frames[f].Time:F3} s (animation frame {frames[f].Time * Fps:F1}, {frames[f].Duration - frames[f].Time:F2} s before its end; {frames[f].Elapsed:F2} s after the collapse began)";
         var duration = frames.Last(f => f.HasAnimation).Duration;
-        Console.WriteLine($"Recorded death {name}: recorded in mode {recordedMode}, death animation {duration:F2} s, {bones.Length} main bones of {names.Length}");
+        Console.WriteLine($"Recorded sample {name}: recorded in mode {recordedMode}, collapse animation {duration:F2} s, {bones.Length} main bones of {names.Length}");
         Console.WriteLine($"   physics started in the game at  {When(recorded)}");
         Console.WriteLine($"   old rule (every bone, 0.06 m/s for 0.3 s): {When(old)}");
         Console.WriteLine($"   last large motion (>= 0.3 m/s): {When(lastLarge)}");
@@ -245,7 +245,7 @@ internal static class RecordedDeaths
 
         Check(fired >= 0, "the trigger did not start physics before the game did");
         if (fired < 0) return failures;
-        Check(fired > lastLarge, "started before the death's last large motion (in its slow phase)");
+        Check(fired > lastLarge, "started before the collapse's last large motion (in its slow phase)");
         Check(slowestAt < 0 || fired > slowestAt, "started in the slow phase");
         // How far the body still went under the animation after the trigger, until it came to rest (when the game let
         // the animation run that long): that much is left to the ragdoll to settle.
@@ -254,7 +254,7 @@ internal static class RecordedDeaths
             var left = bones.Select(i => Vector3.Distance(At(firePose, i), At(restPose, i)) * scale).OrderBy(x => x).ToArray();
             var leftP90 = left[Math.Min(left.Length - 1, (int)(0.9f * left.Length))];
             Console.WriteLine($"   motion left to the ragdoll: {leftP90 * 1000:F1} mm (nine tenths of the main bones), {left[^1] * 1000:F1} mm at most");
-            Check(leftP90 <= 0.03f, $"{leftP90 * 1000:F1} mm of the death's motion was left when physics took over");
+            Check(leftP90 <= 0.03f, $"{leftP90 * 1000:F1} mm of the collapse's motion was left when physics took over");
         }
         Check(rest < 0 || fired <= rest, "later than the body coming to rest");
 

@@ -207,7 +207,7 @@ public unsafe partial class Ragdoll
 
         var npcState = matchedState.Value;
         // The look-ahead also stands in exact character collision (mesh pieces) by each piece's bounds: a walker's feet
-        // and lower legs are surfaces there, and they are what shoves a lying corpse while the root stays low.
+        // and lower legs are surfaces there, and they are what shoves a lying body while the root stays low.
         if (!corpseTraversal.TryCollectNpcTraversalCapsules(npcState, false, includeMeshPieces: true))
             return false;
 
@@ -1064,41 +1064,41 @@ public unsafe partial class Ragdoll
         private readonly HashSet<int> ownBodies = new();
         private bool lyingDirty = true;
 
-        /// <summary>Whether this corpse body lies on the ground now (see above).</summary>
+        /// <summary>Whether this ragdoll body lies on the ground now (see above).</summary>
         private bool IsLyingNow(BodyHandle body)
         {
             if (lyingDirty) RefreshLying();
             return lyingBodies.Contains(body.Value);
         }
 
-        // ---- Whether the corpse lies on the ground (not carried by a character) ----
+        // ---- Whether the ragdoll lies on the ground (not carried by a character) ----
         //
         // A character's collider is a support (the ground's firm material, and the load hold that keeps its bones still)
-        // only for a corpse it actually carries: one held up off the ground. A corpse lying on the ground (most of its
+        // only for a ragdoll it actually carries: one held up off the ground. A ragdoll lying on the ground (most of its
         // mass) that a walker's foot or shin pokes under or presses against keeps the soft material and loads nothing:
-        // as a support, the firm recovery pushed the overlap apart at once, so a corpse a walker had stepped into was
+        // as a support, the firm recovery pushed the overlap apart at once, so a ragdoll a walker had stepped into was
         // shoved away a moment after the walker stopped (the support blend), while the load hold froze the walker's legs.
         // Decided after every physics step, for the next step's contacts and the host's load query.
 
         /// <summary>The gap (m) between a body's lowest point and the static ground under it, at most, for the body to be
         /// on the ground (the lying test's own gap).</summary>
         private const float GroundedGap = LyingGroundGap;
-        /// <summary>The share of the corpse's mass that must be on the ground for the corpse to lie on the ground.</summary>
+        /// <summary>The share of the ragdoll's mass that must be on the ground for the ragdoll to lie on the ground.</summary>
         private const float GroundedMassShare = 0.5f;
         private readonly HashSet<int> groundedBodies = new();
 
         /// <summary>Bodies on the ground after the last step (read by the narrow phase and the load measure).</summary>
         internal HashSet<int> GroundedBodies => groundedBodies;
 
-        /// <summary>After a physics step, when characters collide with the ragdoll: whether the corpse lies on the ground (then
+        /// <summary>After a physics step, when characters collide with the ragdoll: whether the ragdoll lies on the ground (then
         /// every body of it is in the set, else none).
         /// Without colliding characters nothing reads it, and it is left empty.</summary>
         internal void UpdateGrounded(bool charactersCollide)
         {
             groundedBodies.Clear();
             if (!charactersCollide || simulation == null) return;
-            // The corpse as a whole: on the ground when most of its mass is (each body's lowest point close over the
-            // static ground). A corpse draped over a back keeps its dangling limbs supported by the character too, as
+            // The ragdoll as a whole: on the ground when most of its mass is (each body's lowest point close over the
+            // static ground). A ragdoll draped over a back keeps its dangling limbs supported by the character too, as
             // before; one lying on the ground has none of its bodies carried by a character poking under it.
             float total = 0f, onGround = 0f;
             foreach (var rb in ragdollBones)

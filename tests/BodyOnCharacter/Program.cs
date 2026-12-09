@@ -1,5 +1,5 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-// A dead player's ragdoll falling onto a living, idling enemy, measured offline with the library's real collider code
+// A player's ragdoll falling onto an animated, idling enemy, measured offline with the library's real collider code
 // (the enemy is a combat target collider candidate: per-bone kinematic capsules, or with exact character collision one
 // kinematic mesh per skinned bone), real game skeletons and a synthesized idle.
 //
@@ -9,7 +9,7 @@
 // --load applies the ragdoll's load correction (Ragdoll.GetCharacterLoadCorrection) to the enemy's pose every frame,
 // as the host does; without it the enemy plays its animation untouched.
 // --seeds n runs every drop n times, each a few centimetres aside and a few degrees turned (variant 0 is the nominal
-// one): a corpse resting on a back is near the edge of slipping, and one drop decides little.
+// one): a ragdoll resting on a back is near the edge of slipping, and one drop decides little.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -70,7 +70,7 @@ var runs = new List<(EnemyDef Def, bool Mesh, Placement Place, Motion Motion)>()
 var liftTable = set != "matrix";
 if (set == "walkover")
 {
-    // Walk-over: each enemy walks (facing its way, 1.4 m/s) across a corpse lying on the ground, across the torso and
+    // Walk-over: each enemy walks (facing its way, 1.4 m/s) across a ragdoll lying on the ground, across the torso and
     // across the legs (WalkZ, the label's last word).
     foreach (var def in enemies)
         foreach (var mesh in def.Mdl != null ? new[] { false, true } : new[] { false })
@@ -79,7 +79,7 @@ if (set == "walkover")
 }
 else if (set == "selflift")
 {
-    // Self-lift: the corpse falls onto or beside a standing, idling or stepping enemy; the root lift must stay 0.
+    // Self-lift: the ragdoll falls onto or beside a standing, idling or stepping enemy; the root lift must stay 0.
     foreach (var def in enemies)
         foreach (var mesh in def.Mdl != null ? new[] { false, true } : new[] { false })
             foreach (var place in new[] { Placement.Draped, Placement.Settled, Placement.Lying, Placement.Beside })
@@ -93,10 +93,10 @@ foreach (var def in enemies)
         foreach (var place in new[] { Placement.Draped, Placement.Settled, Placement.Lying })
             foreach (var motion in new[] { Motion.Still, Motion.Idle, Motion.IdleTurn, Motion.IdleStep })
                 runs.Add((def, mesh, place, motion));
-        // Drag check: the enemy walks through a corpse lying on the ground.
+        // Drag check: the enemy walks through a ragdoll lying on the ground.
         runs.Add((def, mesh, Placement.OnGround, Motion.Walk));
     }
-// Control: the same drop with no enemy collider (the corpse falls past the roegadyn onto flat ground): the joint
+// Control: the same drop with no enemy collider (the ragdoll falls past the roegadyn onto flat ground): the joint
 // numbers of an ordinary landing, to read the others against.
 runs.Add((enemies[0] with { Name = "ground (no enemy)" }, false, Placement.Draped, Motion.Still));
 

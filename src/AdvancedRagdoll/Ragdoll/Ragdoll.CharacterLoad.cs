@@ -1,5 +1,5 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-// The weight a corpse puts on a living character it lies on, and the pose correction that shows it (tests/CorpseOnEnemy).
+// The weight a ragdoll puts on an animated character it lies on, and the pose correction that shows it (tests/BodyOnCharacter).
 // Generic: the load is measured per collider from the contact impulses, whatever the character's shape.
 using System;
 using System.Collections.Generic;
@@ -27,8 +27,8 @@ internal readonly record struct CharacterBoneOffset(int Bone, Vector3 ModelOffse
 public unsafe partial class Ragdoll
 {
     // The hold only damps the bones' idle motion: they are not lowered under the load. Measured offline, lowering the
-    // surface a corpse rests on, even by 5 mm at 3 cm/s, tipped corpses that rested marginally (draped over a narrow
-    // back, lying on a steep one) into slipping (tests/CorpseOnEnemy).
+    // surface a ragdoll rests on, even by 5 mm at 3 cm/s, tipped bodies that rested marginally (draped over a narrow
+    // back, lying on a steep one) into slipping (tests/BodyOnCharacter).
     private const float LoadFilterTime = 2.0f;            // s: the measured load is smoothed this much (contact impulses are noisy)
     // A bone carrying at least this load (N) is held fully toward its slow pose; less, proportionally.
     private const float LoadFullHold = 150f;
@@ -82,8 +82,8 @@ public unsafe partial class Ragdoll
         LoadN4 = TypeIdOf<Contact4Nonconvex>();
 
     /// <summary>
-    /// The upward force (N) the corpse rests on each of a character's colliders with, from the last step's contact
-    /// impulses: per contact, its normal impulse over the substep, times how much its normal points up into the corpse.
+    /// The upward force (N) the ragdoll rests on each of a character's colliders with, from the last step's contact
+    /// impulses: per contact, its normal impulse over the substep, times how much its normal points up into the ragdoll.
     /// A capsule's load is shared between its two bones; a mesh piece's goes to its bone.
     /// </summary>
     private void MeasureCharacterLoads(in NpcCollisionState state, float[] perBone)
@@ -116,13 +116,13 @@ public unsafe partial class Ragdoll
                 if (refs.Count < 2) continue;
                 int a = where.SetIndex == 0 ? bodies.ActiveSet.IndexToHandle[refs.A].Value : refs.A;
                 int b = where.SetIndex == 0 ? bodies.ActiveSet.IndexToHandle[refs.B].Value : refs.B;
-                var corpseIsA = a == rb.BodyHandle.Value;
-                if (!pieces.TryGetValue(corpseIsA ? b : a, out var piece)) continue;
+                var ragdollIsA = a == rb.BodyHandle.Value;
+                if (!pieces.TryGetValue(ragdollIsA ? b : a, out var piece)) continue;
                 var impulses = new FloatList { Values = impulseBuffer };
                 Array.Clear(impulseBuffer);
                 solver.EnumerateAccumulatedImpulses(handle, ref impulses);
-                // Normals point from B to A: into the corpse when it is A.
-                var sign = corpseIsA ? 1f : -1f;
+                // Normals point from B to A: into the ragdoll when it is A.
+                var sign = ragdollIsA ? 1f : -1f;
                 var load = 0f;
                 if (type == LoadN2 || type == LoadN3 || type == LoadN4)
                 {
@@ -176,13 +176,13 @@ public unsafe partial class Ragdoll
     }
 
     /// <summary>
-    /// The pose correction that shows a corpse's weight on a living character (tests/CorpseOnEnemy). Call it once per
+    /// The pose correction that shows a ragdoll's weight on an animated character (tests/BodyOnCharacter). Call it once per
     /// rendered frame, after <see cref="OnRenderFrame"/>, for each character the ragdoll collides with that the host
     /// can pose and will apply the result to; apply the result to that character's skeleton before this ragdoll's next
     /// <see cref="OnRenderFrame"/> reads it (see <see cref="CharacterBoneOffset"/> for how). Returns the number of offsets
-    /// written (0: leave the character alone). The bones loaded by the corpse (by the contact impulses), and one and two
+    /// written (0: leave the character alone). The bones loaded by the ragdoll (by the contact impulses), and one and two
     /// parent levels above them less, are held toward a slowly following pose, which damps their idle motion under the
-    /// corpse. The correction fades out while the character moves or turns, and when the corpse leaves it. The ragdoll
+    /// ragdoll. The correction fades out while the character moves or turns, and when the ragdoll leaves it. The ragdoll
     /// assumes the host applied what it returned on the previous render frame when it reads the pose back (a render
     /// frame without a call starts the correction over).
     /// </summary>
@@ -234,7 +234,7 @@ public unsafe partial class Ragdoll
 
         // Load per bone, then the hold targets (loaded bones and, less, their parents).
         var perBone = new float[count];
-        // While the corpse is grabbed it hangs from the grab, not on the character: no load (a held arm moving the corpse
+        // While the ragdoll is grabbed it hangs from the grab, not on the character: no load (a held arm moving the ragdoll
         // about was frozen by the hold).
         if (grabSlots.Count == 0) MeasureCharacterLoads(state, perBone);
         var loadBlend = 1f - MathF.Exp(-dt / LoadFilterTime);
@@ -253,7 +253,7 @@ public unsafe partial class Ragdoll
 
         // Each held bone goes toward its slowly following pose, position and rotation alike: a collider posed by the
         // bone's whole transform (a mesh piece) moves with the bone's rotation as much as with its position, so holding
-        // the position alone left the surface a corpse rests on rocking (tests/CorpseOnEnemy, exact collision).
+        // the position alone left the surface a ragdoll rests on rocking (tests/BodyOnCharacter, exact collision).
         var weightBlend = 1f - MathF.Exp(-dt / LoadWeightTime);
         var filterBlend = 1f - MathF.Exp(-dt / LoadHoldFilterTime);
         var written = 0;

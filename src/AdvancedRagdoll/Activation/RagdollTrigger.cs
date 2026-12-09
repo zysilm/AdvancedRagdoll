@@ -21,8 +21,8 @@ public enum RagdollTriggerMode
     /// <summary>Once the body has come down and stopped falling.</summary>
     Landed,
     /// <summary>
-    /// The frame the death animation stops moving the body: near the end of the death animation, on the frame the
-    /// main bones' last large motion has all but died away (under 2 cm left to go), or at the latest when they come
+    /// The frame the collapse animation stops moving the body: near the end of that animation, on the frame the
+    /// main bones' last large motion has all but faded out (under 2 cm left to go), or at the latest when they come
     /// to a standstill (see <see cref="RagdollTrigger"/>).
     /// </summary>
     Still,
@@ -34,7 +34,7 @@ public enum RagdollTriggerMode
 internal readonly record struct RagdollAnimationSample(nint Id, float Time, float Duration);
 
 /// <summary>
-/// Decides the moment ragdoll physics starts. Fed once a frame with what the death animation is doing,
+/// Decides the moment ragdoll physics starts. Fed once a frame with what the collapse animation is doing,
 /// how high the body's middle is and how far its main bones moved; says when to start. Pure: no game access.
 /// </summary>
 internal sealed class RagdollTrigger
@@ -68,32 +68,32 @@ internal sealed class RagdollTrigger
     private const float LandedDropShare = 0.25f;
     private const float RestingFall = 0.15f;       // m/s
     // Still. Speeds are those of the body's main bones (MotionBones, BodyMovement), per second of the
-    // death animation's own clock, so a hitch in the frame rate does not read as a burst of speed.
-    // The body has moved at least this fast since death (the stance it died in hardly moves, and is
-    // not the death having played out).
+    // collapse animation's own clock, so a hitch in the frame rate does not read as a burst of speed.
+    // The body has moved at least this fast since the collapse began (the stance it started from hardly moves, and is
+    // not the collapse having played out).
     private const float MovingSpeed = 0.3f;        // m/s
-    // At or under this the body has stopped. On the recorded deaths the motion running down crosses
+    // At or under this the body has stopped. On the recorded samples the motion running down crosses
     // it the frame before the last visible movement (what is left creeps at 1-2 cm/s), while the
-    // slowest phase seen in the middle of a death (a slow kneel) stays at 0.095 m/s and up.
+    // slowest phase seen in the middle of a collapse (a slow kneel) stays at 0.095 m/s and up.
     private const float StillSpeed = 0.03f;        // m/s
-    // Inside the last seconds of a death animation followed from its start the moment is predicted:
-    // physics takes over on the frame the last large motion has all but died away (RestTravel), or at
+    // Inside the last seconds of a collapse animation followed from its start the moment is predicted:
+    // physics takes over on the frame the last large motion has all but faded out (RestTravel), or at
     // the latest on the frame a motion that has been slowing down first comes down to the still speed,
     // so the pose never visibly freezes. Before that window only the animation ending starts it,
-    // however slowly the death moves: a long slow slide is not its end. The recorded deaths come out
+    // however slowly the collapse moves: a long slow slide is not its end. The recorded samples come out
     // of their last large motion 1.8 s before their animation ends; their slow phase ends 2.8 s
     // before it.
     private const float EndWindowSeconds = 2.4f;
     // Slowing down: the speed now is clearly under the speed this long ago, which is clearly under the
     // speed twice as long ago (three animation frames apart: single frames are noisy). The recorded
-    // deaths lose 40% a span as they come to rest.
+    // samples lose 40% a span as they come to rest.
     private const float FallingSpan = 0.1f;
     private const float FallingShare = 0.9f;
-    // The end is predicted from how fast the motion dies away: slowing down by the same share every
+    // The end is predicted from how fast the motion fades out: slowing down by the same share every
     // span, a body at speed v, which was v0 a span before, still travels v * span / ln(v0 / v) before it stops. Physics takes over
     // once that is under this, and the body has come out of its large motion (under the moving speed):
     // the rest of the motion is the ragdoll's own settling, carried on from the animation's velocity.
-    // Only a large motion dying away counts (moving speed or more two spans ago): a slow slide does not die
+    // Only a large motion fading out counts (moving speed or more two spans ago): a slow slide does not fade
     // away, and a slow phase easing off (the recorded kneel slows from 0.23 to 0.09 m/s, which predicts an
     // end too) never had a large motion to come out of. A motion that eases down slowly from the moving
     // speed is caught when it comes down to the still speed instead.
@@ -101,8 +101,8 @@ internal sealed class RagdollTrigger
     // A body that stops without slowing down first, or is already still when the window opens:
     // still for this long (three animation frames).
     private const float ConfirmSeconds = 0.1f;
-    // With no death animation followed from its start to time it by, the stillness must last this
-    // long: longer than a pause in the middle of a death.
+    // With no collapse animation followed from its start to time it by, the stillness must last this
+    // long: longer than a pause in the middle of a collapse.
     private const float StillSeconds = 0.3f;
     // A step of the animation clock is believed only up to this; beyond it, or when the clock does
     // not run on (a loop, a seek, another animation, a clock stopped at the end), the frame's time is used.
@@ -182,7 +182,7 @@ internal sealed class RagdollTrigger
                     break;
                 if (trackedFromStart)
                 {
-                    // Timed by the death animation: only near its end, and then at once.
+                    // Timed by the collapse animation: only near its end, and then at once.
                     if (trackedDuration - trackedTime <= EndWindowSeconds &&
                         ((SlowingDown && (cameToRest || EndInSight)) || stillFor >= ConfirmSeconds))
                         return true;
@@ -324,7 +324,7 @@ internal sealed class RagdollTrigger
     private bool SlowingDown => speed < FallingShare * speedOneSpanAgo && speedOneSpanAgo < FallingShare * speedTwoSpansAgo;
 
     /// <summary>
-    /// Just come out of a large motion (at the moving speed or more two falling spans ago, under it now), and dying
+    /// Just come out of a large motion (at the moving speed or more two falling spans ago, under it now), and fading
     /// away so fast that it has under <see cref="RestTravel"/> left to go. A slow phase that eases off never had the
     /// large motion to come out of.
     /// </summary>

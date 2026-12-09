@@ -1,5 +1,5 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-// The enemies (real skeletons, synthesized idle) and the corpse's starting pose.
+// The enemies (real skeletons, synthesized idle) and the ragdoll's starting pose.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,8 +42,8 @@ internal sealed class EnemyRig
     public float Lift;
     public float WalkZ;
     public const float WalkSpeed = 1.4f;
-    // When the walk starts (s; --early-walk: 1.2, the corpse still settling) and, for WalkStop, where it pauses (root x, m)
-    // and for how long (s): its feet at the edge of, or on, the corpse.
+    // When the walk starts (s; --early-walk: 1.2, the ragdoll still settling) and, for WalkStop, where it pauses (root x, m)
+    // and for how long (s): its feet at the edge of, or on, the ragdoll.
     public static float WalkStartTime = 2.5f;
     public const float StopX = -0.3f, StopSeconds = 1.5f;
     public Vector3 Velocity;
@@ -133,14 +133,14 @@ internal sealed class EnemyRig
         var step = Motion == Motion.IdleStep ? 0.45f * Smooth((t - 5f) / 0.7f) : 0f;
         // A step lifts the hips a little mid-stride.
         var lift = Motion == Motion.IdleStep && t > 5f && t < 5.7f ? 0.025f * MathF.Sin(MathF.PI * (t - 5f) / 0.7f) : 0f;
-        // Walk: the enemy crosses the origin along +X at 1.4 m/s from 2 s (a corpse lies there on the ground).
+        // Walk: the enemy crosses the origin along +X at 1.4 m/s from 2 s (a ragdoll lies there on the ground).
         var walkX = Motion == Motion.Walk ? -2.5f + Math.Clamp(1.4f * (t - 2f), 0f, 5f) : 0f;
         RootPosition = new Vector3(walkX, lift, step);
         Velocity = Vector3.Zero;
         if (Motion is Motion.WalkOver or Motion.WalkStop)
         {
             // Walk-over: facing +X, crossing x = 0 on the line z = WalkZ at WalkSpeed from WalkStartTime, from far enough
-            // that its front starts 1.5 m short of the corpse, as far past.
+            // that its front starts 1.5 m short of the ragdoll, as far past.
             var start = -(HalfLength + 1.5f);
             var travel = WalkSpeed * (t - WalkStartTime);
             var walking = travel > 0f && travel < -2f * start;
@@ -232,7 +232,7 @@ internal sealed class EnemyRig
     }
 }
 
-internal static class Corpse
+internal static class DroppedBody
 {
     public const string Sklb = "chara/human/c0101/skeleton/base/b0001/skl_c0101b0001.sklb";
 
@@ -247,7 +247,7 @@ internal static class Corpse
         var lie = placement is Placement.Draped or Placement.Settled
             ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f)
             : Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
-        // A variant (--seeds) drops the same corpse a few centimetres aside and a few degrees turned.
+        // A variant (--seeds) drops the same ragdoll a few centimetres aside and a few degrees turned.
         if (variant > 0) lie = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 5f * MathF.PI / 180f * MathF.Sin(variant * 1.7f)) * lie;
         if (variant > 0) support += new Vector3(0.05f * MathF.Cos(variant * 2.4f), 0f, 0.05f * MathF.Sin(variant * 2.4f));
         var pos = new Vector3[sk.Names.Length];

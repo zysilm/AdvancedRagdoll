@@ -596,11 +596,11 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
             // and softly deform the body: low friction avoids dragging, while slow overdamped
             // recovery preserves a visible step/weight response without energetic bounce.
             //
-            // A collider that is (nearly) still and holds the corpse up is a support instead (the corpse lies on an
-            // idling character): the ground's material, or the corpse slides off a breathing back with the soft
-            // material's friction. Blended by how much the contact holds the corpse up (SupportWeight), so a contact
+            // A collider that is (nearly) still and holds the ragdoll up is a support instead (the ragdoll lies on an
+            // idling character): the ground's material, or the ragdoll slides off a breathing back with the soft
+            // material's friction. Blended by how much the contact holds the ragdoll up (SupportWeight), so a contact
             // turning from below to the side changes material gradually; a walking collider (above the support speed,
-            // with hysteresis, CharacterColliders) is never a support, so a walking enemy still does not drag a corpse.
+            // with hysteresis, CharacterColliders) is never a support, so a walking enemy still does not drag a ragdoll.
             var w = SupportWeight(pair, ref manifold);
             var soft = MathF.Min(Friction, SoftFrictionCap);
             pairMaterial.FrictionCoefficient = soft + (Friction - soft) * w;
@@ -663,8 +663,8 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
            ((pair.A.Mobility == CollidableMobility.Kinematic && SoftKinematicBodies.Contains(pair.A.BodyHandle.Value)) ||
             (pair.B.Mobility == CollidableMobility.Kinematic && SoftKinematicBodies.Contains(pair.B.BodyHandle.Value)));
 
-    // The soft material of an animated character's collider (one walking into the corpse): low friction so it does not
-    // drag the corpse, slow recovery so it deforms the corpse softly instead of kicking it.
+    // The soft material of an animated character's collider (one walking into the ragdoll): low friction so it does not
+    // drag the ragdoll, slow recovery so it deforms the ragdoll softly instead of kicking it.
     private const float SoftFrictionCap = 0.28f;
     private const float SoftRecovery = 0.12f;
     // Recovery speed of a support contact on another character (the ground's).
@@ -673,7 +673,7 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     /// <summary>
     /// How much a contact with another character's collider is a support (0..1): 0 unless that collider is a support
     /// right now (still, or driven by a ragdoll: <see cref="SupportWeights"/>); then by how far the contact normal
-    /// points up into the corpse body (none below ~20° above horizontal, full above ~40°), so a contact sliding from
+    /// points up into the ragdoll body (none below ~20° above horizontal, full above ~40°), so a contact sliding from
     /// beneath the body round to its side fades out of the support material instead of switching.
     /// </summary>
     private float SupportWeight<TManifold>(CollidablePair pair, ref TManifold manifold) where TManifold : unmanaged, IContactManifold<TManifold>
@@ -687,7 +687,7 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
         var n = Vector3.Zero;
         for (var i = 0; i < manifold.Count; i++) n += manifold.GetNormal(i);
         if (n.LengthSquared() < 1e-12f) return 0f;
-        // The manifold normal points from B to A: into the corpse when the corpse is A.
+        // The manifold normal points from B to A: into the ragdoll when the ragdoll is A.
         var up = Vector3.Normalize(kinematicIsA ? -n : n).Y;
         var x = Math.Clamp((up - 0.35f) / 0.3f, 0f, 1f);
         return weight * x * x * (3f - 2f * x);
