@@ -205,6 +205,16 @@ the nested `TryResolveGrabAttachment` call and an `ApiReturn`. A new call name n
 covers the meaning of existing records, and only files that use the call contain it (a replay that does not drive it
 reports it as unsupported).
 
+How a slot holds is a `GrabHold`, set after creation with `SetGrabHold(slot, hold)` (recorded as a `Call` with the slot
+id and the hold's number). Every slot starts `Firm`: the caller's spring frequency, critically damped, and the force
+floor of 3.5 times the body's weight on each slot, exactly as before `GrabHold` existed. `Hand` is an elastic hand that
+carries the body. Its spring is set on the load (the body's mass over the Hand slots holding it: 6 Hz, damping ratio 1)
+and scaled up for the gripped body by sqrt(load / gripped mass), because only the gripped body is in the servo's
+effective mass. One force budget of twice the body's weight is shared by the Hand slots (at least once its weight
+each), and it moves the body at 3.5 m/s while lifting it to the grip, then up to the usual 12 m/s. `Leaning` only leans
+the body against the holder: 3 Hz on half the body, at most half its weight. For Hand and Leaning the caller's
+frequency and speed are upper bounds and its force is not used. A rigid grab keeps its firm servo whatever the hold.
+
 <!-- a6-4 -->
 | Component | File | Owns |
 | --- | --- | --- |

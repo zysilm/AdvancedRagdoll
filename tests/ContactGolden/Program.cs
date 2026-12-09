@@ -47,6 +47,7 @@ var scenarios = new (string Name, Action<Output> Run)[]
     ("strike-window-forced", Scenarios.StrikeWindowForced),
     ("teardown-mid-contact", Scenarios.TeardownMidContact),
     ("grab-anchored", Scenarios.GrabAnchored),
+    ("grab-holds", Scenarios.GrabHolds),
 };
 
 var failed = 0;
