@@ -1638,17 +1638,6 @@ public unsafe partial class Ragdoll
         finally { RecLeave(); }
     }
 
-    /// <summary>How a live grab holds (see <see cref="GrabHold"/>); recorded as the slot id and the hold's number.</summary>
-    internal void SetGrabHold(int slotId, GrabHold hold)
-    {
-        var w = rec;
-        if (w == null) { SetGrabHoldCore(slotId, hold); return; }
-        using (RecCall(w, nameof(SetGrabHold))) { w.I32(slotId); w.I32((int)hold); }
-        RecEnter();
-        try { SetGrabHoldCore(slotId, hold); }
-        finally { RecLeave(); }
-    }
-
     internal void UpdateGrabTarget(int slotId, Vector3 worldTarget)
     {
         var w = rec;

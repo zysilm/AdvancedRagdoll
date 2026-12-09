@@ -36,17 +36,6 @@ public unsafe partial class Ragdoll
         public Vector3 CapturePosition;  // where the caught bone lay at the moment it was caught
         public float MaxSpeed;
         public float ReelElapsed;
-        // How this slot holds (see GrabHold). Firm until the caller says otherwise.
-        public GrabHold Hold;
-        // The caller's tuning as last asked for (creation or SetGrabTuning); a Hand or Leaning hold reads its
-        // frequency and speed as upper bounds and resolves its own settings from them every step.
-        public float RequestedForce;
-        public float RequestedSpeed;
-        public float RequestedFrequency;
-        // A Hand hold's pickup: seconds since the slot was made, and the seconds since it first reached the grip
-        // (negative while it has not), which ends the pickup speed limit.
-        public float HoldElapsed;
-        public float SeatedElapsed = -1f;
     }
 
     // The grab slots (Ragdoll.Grab.cs).
@@ -282,9 +271,6 @@ public unsafe partial class Ragdoll
     private void SetGrabTuningCore(int slotId, float maxForce, float maxSpeed, float springFreq)
         => grab.SetTuning(slotId, maxForce, maxSpeed, springFreq);
 
-    /// <summary>Say how a live grab holds (see <see cref="GrabHold"/>). Takes effect on the next step.</summary>
-    private void SetGrabHoldCore(int slotId, GrabHold hold) => grab.SetHold(slotId, hold);
-
     /// <summary>
     /// Update the grab constraint's target position (call each frame with NPC hand world pos).
     /// </summary>
@@ -325,41 +311,6 @@ public unsafe partial class Ragdoll
 
         // Limit physical body motion in the servo, rather than delaying the grip target.
         private const float GrabMaxSpeed = 12f;
-
-        // ── Hand hold (GrabHold.Hand): an elastic hand. ──
-        // The spring is set in terms of the load it carries, not the body it grips. A servo spring's stiffness is
-        // m·ω² with m the gripped body's own mass (a 4 kg head), but the head carries the whole body hanging under it,
-        // so a "15 Hz" head grip is a 3.6 Hz, barely damped spring for the body — it bounced 5–9 cm out of the hand.
-        // So: the whole load (the body's mass over the Hand slots holding it) hangs at HandLoadFrequency with
-        // HandLoadDampingRatio, and each slot's spring is scaled up by sqrt(load / gripped mass) to get there.
-        // 6 Hz leaves the grip about 1 cm under the hand at rest (g/ω²) — held, and visibly hanging — where the old
-        // 120 Hz kept it to a fraction of a millimetre and passed every tremor of the holder into the body.
-        // Critically damped on the load: the body sways and swings from the hand, but it does not bounce in it.
-        private const float HandLoadFrequency = 6f;
-        private const float HandLoadDampingRatio = 1f;
-        // One force budget for every Hand slot of the body (times its weight), not one each: two hands do not make a
-        // body twice as easy to pin. Each slot keeps at least HandMinimumShare, so no hand alone is too weak to
-        // carry its part.
-        private const float HandForceBudget = 2f;
-        private const float HandMinimumShare = 1f;
-        // While the hand lifts the body to the grip, it moves it no faster than this (m/s): the neck and spine take
-        // the pull instead of stretching under it. Lifted once the grip is reached (HandSeatedDistance) or after
-        // HandPickupSeconds, then eased back to GrabMaxSpeed over HandSpeedRampSeconds so a walking or running holder
-        // is not left behind.
-        private const float HandPickupSpeed = 3.5f;
-        private const float HandSeatedDistance = 0.04f;
-        private const float HandPickupSeconds = 1.5f;
-        private const float HandSpeedRampSeconds = 0.3f;
-
-        // ── Leaning hold (GrabHold.Leaning): a contact the body rests against. ──
-        // Set like the Hand's spring, on half the body (the part that leans), but slow and weak: 3 Hz, and never more
-        // than half the body's weight. Where the hold's point can be reached it settles a couple of centimetres off it;
-        // where it cannot (the point is further from the hand than the body is long), it stops short instead of
-        // stretching the spine to get there. The body still swings freely about the hand.
-        private const float LeaningLoadFrequency = 3f;
-        private const float LeaningLoadDampingRatio = 1f;
-        private const float LeaningLoadFraction = 0.5f;
-        private const float LeaningForceShare = 0.5f;
 
         private readonly SimulationContext ctx;
         private readonly Dictionary<int, GrabSlot> grabSlots = new();
@@ -467,15 +418,9 @@ public unsafe partial class Ragdoll
             // The standing support owns the whole rig when it is up; leave the body to it.
             if (standingActive) return;
 
-            var handSlots = 0;
-            foreach (var slot in grabSlots.Values)
-                if (slot.Hold == GrabHold.Hand && !slot.IsRigid) handSlots++;
-
             foreach (var slot in grabSlots.Values)
             {
                 var target = AdvanceGrabTarget(slot, dt);
-                if (slot.Hold != GrabHold.Firm && !slot.IsRigid)
-                    ResolveHoldSettings(slot, target, dt, handSlots);
 
                 if (slot.ServoActive)
                 {
@@ -504,81 +449,8 @@ public unsafe partial class Ragdoll
             ConfigureGrabTuning(slot, maxForce, maxSpeed, springFreq);
         }
 
-        internal void SetHold(int slotId, GrabHold hold)
-        {
-            if (!grabSlots.TryGetValue(slotId, out var slot)) return;
-            if (hold is not (GrabHold.Firm or GrabHold.Hand or GrabHold.Leaning)) hold = GrabHold.Firm;
-            if (slot.Hold == hold) return;
-            slot.Hold = hold;
-            // Back to Firm: the firm servo again, from what the caller last asked for (Hand and Leaning overwrote it).
-            if (hold == GrabHold.Firm) ConfigureGrabTuning(slot, slot.RequestedForce, slot.RequestedSpeed, slot.RequestedFrequency);
-            ctx.Log.Info($"Ragdoll: Grab #{slotId} holds as {hold}{(slot.IsRigid ? " (rigid: keeps its firm servo)" : "")}");
-        }
-
-        /// <summary>
-        /// A Hand or Leaning slot's servo and spring for this step (see <see cref="GrabHold"/>). The caller's
-        /// frequency and speed are upper bounds; its force is not used — the hold's force comes from the body's
-        /// weight. <paramref name="handSlots"/> is how many Hand slots share the Hand budget.
-        /// </summary>
-        private void ResolveHoldSettings(GrabSlot slot, Vector3 target, float dt, int handSlots)
-        {
-            var weight = MathF.Max(ctx.TotalMass, 1f) * RagdollTuning.Gravity;
-            var callerFrequency = Math.Clamp(float.IsFinite(slot.RequestedFrequency) ? slot.RequestedFrequency : 120f, 1f, 180f);
-            var callerSpeed = float.IsFinite(slot.RequestedSpeed) ? MathF.Max(0.1f, slot.RequestedSpeed) : GrabMaxSpeed;
-            var bodySpeedLimit = ctx.ActiveClassProfile.ClassConstants.MaxLinearVelocity;
-            var topSpeed = MathF.Min(MathF.Min(GrabMaxSpeed, bodySpeedLimit), callerSpeed);
-
-            if (slot.Hold == GrabHold.Leaning)
-            {
-                slot.MaxSpeed = topSpeed;
-                slot.ServoSettings = new ServoSettings(topSpeed, 0f, weight * LeaningForceShare);
-                var leanScale = LoadScale(slot, MathF.Max(ctx.TotalMass, 1f) * LeaningLoadFraction);
-                slot.SpringSettings = new SpringSettings(MathF.Min(LeaningLoadFrequency * leanScale, callerFrequency),
-                    LeaningLoadDampingRatio * leanScale);
-                return;
-            }
-
-            // Hand: the pickup speed limit holds until the grip is first reached, then eases off.
-            slot.HoldElapsed += dt;
-            if (slot.SeatedElapsed < 0f)
-            {
-                var simulation = ctx.Simulation!;
-                var grip = GrabGripPoint(simulation.Bodies.GetBodyReference(slot.BodyHandle), slot.LocalOffset);
-                var reeled = slot.ReelElapsed >= GrabReelSeconds;
-                if ((reeled && Vector3.Distance(grip, target) <= HandSeatedDistance) || slot.HoldElapsed >= HandPickupSeconds)
-                    slot.SeatedElapsed = 0f;
-            }
-            else
-                slot.SeatedElapsed += dt;
-
-            var speed = MathF.Min(HandPickupSpeed, topSpeed);
-            if (slot.SeatedElapsed >= 0f)
-            {
-                var ramp = Math.Clamp(slot.SeatedElapsed / HandSpeedRampSeconds, 0f, 1f);
-                speed += (topSpeed - speed) * ramp;
-            }
-            slot.MaxSpeed = speed;
-            var share = MathF.Max(HandForceBudget / Math.Max(1, handSlots), HandMinimumShare);
-            slot.ServoSettings = new ServoSettings(speed, 0f, weight * share);
-            var handScale = LoadScale(slot, MathF.Max(ctx.TotalMass, 1f) / Math.Max(1, handSlots));
-            slot.SpringSettings = new SpringSettings(MathF.Min(HandLoadFrequency * handScale, callerFrequency),
-                HandLoadDampingRatio * handScale);
-        }
-
-        /// <summary>sqrt(load / gripped body's mass), at least 1: what a spring on the gripped body is multiplied by
-        /// (frequency and damping ratio alike) to move <paramref name="load"/> kg at the frequency and damping it was set
-        /// for. Only the gripped body is in the servo's effective mass; the rest of the load hangs on the joints.</summary>
-        private float LoadScale(GrabSlot slot, float load)
-        {
-            var inverse = ctx.Simulation!.Bodies.GetBodyReference(slot.BodyHandle).LocalInertia.InverseMass;
-            return inverse > 0f ? MathF.Sqrt(MathF.Max(1f, load * inverse)) : 1f;
-        }
-
         private float ConfigureGrabTuning(GrabSlot slot, float maxForce, float maxSpeed, float springFreq)
         {
-            slot.RequestedForce = maxForce;
-            slot.RequestedSpeed = maxSpeed;
-            slot.RequestedFrequency = springFreq;
             var bodySpeedLimit = ctx.ActiveClassProfile.ClassConstants.MaxLinearVelocity;
             slot.MaxSpeed = Math.Clamp(float.IsFinite(maxSpeed) ? maxSpeed : GrabMaxSpeed, 0.1f,
                 MathF.Min(GrabMaxSpeed, bodySpeedLimit));
@@ -658,26 +530,4 @@ public unsafe partial class Ragdoll
             SuspendedNpcAddress = nint.Zero;
         }
     }
-}
-
-/// <summary>
-/// How a grab slot holds the point it caught.
-///
-/// <list type="bullet">
-/// <item><b>Firm</b> (every slot until the caller says otherwise): the caller's spring frequency, a critically damped
-/// spring, and a force floor of 3.5 times the body's weight on each slot. Two Firm slots on one body hold it like a
-/// plank: neither end can move without fighting the other.</item>
-/// <item><b>Hand</b>: the hold that carries the body. An elastic hand: a lower frequency, a damping ratio below one,
-/// one force budget shared by every Hand slot of the body, and a speed limit while it lifts the body to the grip.
-/// The body hangs and swings from it but does not slide out.</item>
-/// <item><b>Leaning</b>: a second contact that only leans the body against the holder — a soft, weak spring.
-/// It steers where the body rests; it cannot hold the body's weight and it does not stop it swinging.</item>
-/// </list>
-/// A rigid grab (<see cref="Ragdoll.GrabRigid"/>) keeps its firm servo whatever the hold.
-/// </summary>
-internal enum GrabHold : byte
-{
-    Firm = 0,
-    Hand = 1,
-    Leaning = 2,
 }
