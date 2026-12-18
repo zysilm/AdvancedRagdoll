@@ -381,6 +381,7 @@ internal enum RaycastSite
     /// <summary>The terrain patch under a dropped weapon (AdvancedRagdoll.WeaponDrop, its own simulation). Not part of a
     /// ragdoll activation: never recorded.</summary>
     WeaponDrop = 5,
+    HandoffTerrain = 6,
 }
 
 /// <summary>Where a character's position or transform is read: the recorded sites (below 100), and the reads recorded

@@ -51,6 +51,7 @@ public class WeaponDropSimulation : IDisposable
     private readonly HashSet<int> meshBodies = new();
     // Kinematic body colliders built from the cached rendered body surface.
     private readonly HashSet<int> meshColliders = new();
+    private readonly WeaponFloorContacts floorContacts = new();
 
     /// <summary>Exclusive visual/physics ownership for another local controller.</summary>
     internal IDisposable? AcquireExternalControl(nint address)
@@ -164,12 +165,15 @@ public class WeaponDropSimulation : IDisposable
     private void DisposeEntry(Entry entry)
     {
         if (simulation == null) return;
+        if (entry.Main.HasValue) floorContacts.Remove(entry.Main.Value.Value);
+        if (entry.Off.HasValue) floorContacts.Remove(entry.Off.Value.Value);
         if (entry.Main.HasValue) { meshBodies.Remove(entry.Main.Value.Value); releaseContacts.Remove(entry.Main.Value.Value); simulation.Bodies.Remove(entry.Main.Value); }
         if (entry.Off.HasValue) { meshBodies.Remove(entry.Off.Value.Value); releaseContacts.Remove(entry.Off.Value.Value); simulation.Bodies.Remove(entry.Off.Value); }
         if (entry.GroundTile.HasValue) simulation.Statics.Remove(entry.GroundTile.Value);
         for (int i = 0; i < entry.BodyColliders.Count; i++)
         {
             releaseContacts.Remove(entry.BodyColliders[i].Handle.Value);
+            floorContacts.Remove(entry.BodyColliders[i].Handle.Value);
             meshColliders.Remove(entry.BodyColliders[i].Handle.Value);
             simulation.Bodies.Remove(entry.BodyColliders[i].Handle);
             if (bufferPool != null)
@@ -213,13 +217,13 @@ public class WeaponDropSimulation : IDisposable
                 else if (meshBodies.Count > 0 || meshColliders.Count > 0)
                 {
                     simulation.Solver.SubstepCount = 4;
-                    simulation.Timestep(1f / 120f);
+                    StepWeapons(1f / 120f);
                     // In a slow frame one half-step only, as the ragdolls do: catching up made each
                     // slow frame slower still.
                     if (frameSeconds <= SlowFrameSeconds)
-                        simulation.Timestep(1f / 120f);
+                        StepWeapons(1f / 120f);
                 }
-                else { simulation.Solver.SubstepCount = 1; simulation.Timestep(1f / 60f); }
+                else { simulation.Solver.SubstepCount = 1; StepWeapons(1f / 60f); }
             }
 
             if (pending.Count > 0)
@@ -581,7 +585,7 @@ public class WeaponDropSimulation : IDisposable
         }
     }
 
-    private static void MoveKinematicCollider(ref BodyKinematicCollider collider, BodyReference bodyRef,
+    private void MoveKinematicCollider(ref BodyKinematicCollider collider, BodyReference bodyRef,
         Vector3 targetPosition, Quaternion targetOrientation)
     {
         // Parked colliders each get their own spot below the world: piled on one point they all
@@ -590,6 +594,7 @@ public class WeaponDropSimulation : IDisposable
             targetPosition = new Vector3((bodyRef.Handle.Value & 255) * 8f, targetPosition.Y, ((bodyRef.Handle.Value >> 8) & 1023) * 8f);
         collider.PreviousPosition = bodyRef.Pose.Position;
         collider.TargetPosition = targetPosition;
+        floorContacts.ObserveMotion(collider.Handle.Value, targetPosition - collider.PreviousPosition);
         WeaponReleaseContacts.MoveKinematic(bodyRef, targetPosition, targetOrientation, 1f / 60f);
     }
 
@@ -714,6 +719,12 @@ public class WeaponDropSimulation : IDisposable
         weapons.SetTransform(weaponDraw, pos, rot);
     }
 
+    private void StepWeapons(float dt)
+    {
+        floorContacts.BeginStep();
+        simulation!.Timestep(dt);
+    }
+
     private void EnsureSimulation()
     {
         if (simulation != null) return;
@@ -721,7 +732,7 @@ public class WeaponDropSimulation : IDisposable
         bufferPool = new BufferPool();
         simulation = BepuSimulation.Create(
             bufferPool,
-            new WeaponDropNarrowPhaseCallbacks { Friction = RagdollTuning.WeaponDropFriction, MaxRecoveryVelocity = RagdollTuning.WeaponDropBounce, ReleaseContacts = releaseContacts, MeshBodies = meshBodies, MeshColliders = meshColliders },
+            new WeaponDropNarrowPhaseCallbacks { Floor = floorContacts, Friction = RagdollTuning.WeaponDropFriction, MaxRecoveryVelocity = RagdollTuning.WeaponDropBounce, ReleaseContacts = releaseContacts, MeshBodies = meshBodies, MeshColliders = meshColliders },
             new WeaponDropPoseIntegratorCallbacks(new Vector3(0, -RagdollTuning.WeaponDropGravity, 0),
                 RagdollTuning.WeaponDropDamping, RagdollTuning.WeaponDropAngularDamping),
             new SolveDescription(RagdollTuning.WeaponDropSolverIterations, 1));
@@ -779,8 +790,76 @@ public class WeaponDropSimulation : IDisposable
 
 // --- BEPU callbacks ---
 
+// Use the completed step so contact order cannot decide which constraint wins.
+// The weapon simulation runs without a thread dispatcher.
+internal sealed class WeaponFloorContacts
+{
+    private readonly HashSet<int> descending = new();
+    private HashSet<(int Weapon, int Collider)> pinned = new(), lastPinned = new();
+    public void ObserveMotion(int handle, Vector3 delta)
+    {
+        // Keep protection through the final still pose, until the collider rises again.
+        if (delta.LengthSquared() > 1f || delta.Y > .001f)
+        {
+            if (descending.Remove(handle)) ClearPins(handle);
+        }
+        else if (delta.Y < -.001f) descending.Add(handle);
+    }
+
+    public bool Pinning(int weapon, int collider, Vector3 normal)
+    {
+        if (!descending.Contains(collider)) return false;
+        var pair = (weapon, collider);
+        if (!lastPinned.Contains(pair) && !PressesIntoFloor(weapon, normal)) return false;
+        pinned.Add(pair);
+        return true;
+    }
+
+    private Dictionary<int, Vector3> previous = new(), current = new();
+
+    public void BeginStep()
+    {
+        // Expire the exception as soon as the pair separates, even sideways.
+        (lastPinned, pinned) = (pinned, lastPinned);
+        pinned.Clear();
+        (previous, current) = (current, previous);
+        current.Clear();
+    }
+
+    public void Remove(int handle)
+    {
+        descending.Remove(handle);
+        ClearPins(handle);
+        previous.Remove(handle);
+        current.Remove(handle);
+    }
+
+    private void ClearPins(int handle)
+    {
+        if (pinned.Count == 0 && lastPinned.Count == 0) return;
+        RemovePairs(handle);
+    }
+
+    private void RemovePairs(int handle)
+    {
+        pinned.RemoveWhere(p => p.Weapon == handle || p.Collider == handle);
+        lastPinned.RemoveWhere(p => p.Weapon == handle || p.Collider == handle);
+    }
+
+    public void Support(int handle, Vector3 normal, float depth)
+    {
+        if (depth >= -.004f && normal.Y > .45f &&
+            (!current.TryGetValue(handle, out var old) || normal.Y > old.Y))
+            current[handle] = normal;
+    }
+
+    private bool PressesIntoFloor(int handle, Vector3 normal)
+        => previous.TryGetValue(handle, out var up) && Vector3.Dot(normal, up) < -.5f;
+}
+
 struct WeaponDropNarrowPhaseCallbacks : INarrowPhaseCallbacks
 {
+    public WeaponFloorContacts? Floor;
     public HashSet<int>? MeshBodies;
     public HashSet<int>? MeshColliders;
     public float Friction;
@@ -818,6 +897,24 @@ struct WeaponDropNarrowPhaseCallbacks : INarrowPhaseCallbacks
             (pair.A.Mobility == CollidableMobility.Kinematic && MeshColliders.Contains(pair.A.BodyHandle.Value) ||
              pair.B.Mobility == CollidableMobility.Kinematic && MeshColliders.Contains(pair.B.BodyHandle.Value));
         pairMaterial.SpringSettings = mesh ? new SpringSettings(120, 4) : new SpringSettings(30, 1);
+        if (Floor != null && manifold.Count > 0)
+        {
+            var dynamicA = pair.A.Mobility == CollidableMobility.Dynamic;
+            var weapon = (dynamicA ? pair.A : pair.B).BodyHandle.Value;
+            var obstacle = dynamicA ? pair.B : pair.A;
+            var pinning = false;
+            for (var i = 0; i < manifold.Count; i++)
+            {
+                var normal = dynamicA ? manifold.GetNormal(i) : -manifold.GetNormal(i);
+                if (obstacle.Mobility == CollidableMobility.Static)
+                    Floor.Support(weapon, normal, manifold.GetDepth(i));
+                else if (Floor.Pinning(weapon, obstacle.BodyHandle.Value, normal))
+                    pinning = true;
+            }
+            // A mirrored animation has infinite mass. Drop only the opposing contact,
+            // retaining ground support and allowing the body to lift or slide the weapon.
+            if (pinning) return false;
+        }
         return true;
     }
 

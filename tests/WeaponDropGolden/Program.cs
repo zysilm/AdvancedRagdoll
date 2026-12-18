@@ -42,6 +42,8 @@ var scenarios = new (string Name, Action<Output> Run)[]
 };
 
 var failed = 0;
+Scenarios.TerrainHandoff();
+Scenarios.PinnedWeapon();
 foreach (var (name, run) in scenarios)
 {
     var output = new Output();
@@ -271,6 +273,98 @@ internal static class Scenarios
 
     private static Quaternion Axis(float x, float y, float z, float degrees) =>
         Quaternion.CreateFromAxisAngle(Vector3.Normalize(new Vector3(x, y, z)), degrees * MathF.PI / 180f);
+
+    public static void TerrainHandoff()
+    {
+        foreach (var slope in new[] { 0f, .025f })
+        foreach (var fps in new[] { 30, 60, 120 })
+        {
+            using var rig = new Rig(new Output(), (x, z) => slope * z, false, false, false);
+            const nint actor = 0x1701;
+            rig.World.MissingNormal = fps != 30;
+            rig.World.LongRaysOnly = fps == 120;
+            var skel = Humanoid(rig, actor, Vector3.Zero, Quaternion.Identity);
+            rig.Ragdoll.Activate(actor, 10f, RagdollTriggerMode.Still);
+            var height = .6f;
+            for (int i = 0; i < fps && !rig.Ragdoll.PhysicsStarted; i++)
+            {
+                height = .6f - (float)i / fps;
+                skel.SetBone(6, new Vector3(0, height, 1));
+                rig.Clock.Now += rig.Clock.Frequency / fps;
+                rig.Ragdoll.OnRenderFrame();
+            }
+            var clearance = height - slope - .105f;
+            Console.WriteLine($"Head crossing {fps}fps slope={slope} surface clearance={clearance:F3}m");
+            if (!rig.Ragdoll.PhysicsStarted || clearance < 0 || clearance > .04f)
+                throw new Exception("missed head crossing on low ground");
+        }
+        foreach (var fps in new[] { 30, 60, 120 })
+        foreach (var slope in new[] { 0f, -.3f, .3f })
+        foreach (var mode in new[] { RagdollTriggerMode.Still, RagdollTriggerMode.FixedDelay })
+        {
+            using var rig = new Rig(new Output(), (x, z) => slope * z, false, false, false);
+            const nint actor = 0x1700;
+            var skel = Humanoid(rig, actor, Vector3.Zero, Quaternion.Identity);
+            rig.Ragdoll.Activate(actor, 10f, mode);
+            var started = false;
+            for (int i = 0; i <= fps; i++)
+            {
+                var f = (float)i / fps;
+                for (int j = 1; j < Standing.Length; j++)
+                    skel.SetBone(j, Vector3.Transform(Standing[j], Axis(1, 0, 0, 84f * f)));
+                rig.Clock.Now += rig.Clock.Frequency / fps;
+                rig.Ragdoll.OnRenderFrame();
+                if (!rig.Ragdoll.IsActive) throw new Exception("terrain handoff deactivated");
+                if (!rig.Ragdoll.PhysicsStarted) continue;
+                started = true;
+                var gap = float.MaxValue;
+                foreach (var (index, radius) in new[] { (6,.105f), (4,.125f), (1,.105f), (16,.06f), (10,.035f), (9,.05f) })
+                {
+                    var p = Vector3.Transform(Standing[index], Axis(1, 0, 0, 84f * f));
+                    gap = MathF.Min(gap, p.Y - radius - slope * p.Z);
+                }
+                Console.WriteLine($"Handoff {fps}fps slope={slope} mode={mode} minimum clearance={gap:F3}m");
+                if (gap < 0 || gap > .1f) throw new Exception("late or premature handoff");
+                break;
+            }
+            if (started != (slope > 0 && mode == RagdollTriggerMode.Still))
+                throw new Exception($"unexpected handoff {fps} {slope} {mode}");
+        }
+    }
+
+    public static void PinnedWeapon()
+    {
+        using var rig = new Rig(new Output(), (x, z) => 0f, false, false, true);
+        const nint actor = 0x1800;
+        rig.Actors.Local = actor;
+        var skel = Humanoid(rig, actor, Vector3.Zero, Quaternion.Identity);
+        rig.Meshes.BodySurfaces[actor] = [("pelvis", Vector3.Zero, new Vector3(.3f, .12f, .25f))];
+        Weapon(rig, actor, DrawnWeaponSlot.MainHand, 0x2800, new Vector3(0, .08f, 0), Axis(1, 0, 0, 90));
+        rig.Simulation.SpawnFor(actor);
+        var min = float.MaxValue;
+        for (int i = 0; i < 160; i++)
+        {
+            skel.SetBone(1, Vector3.UnitY * MathF.Max(.04f, 1f - .02f * (i - 40)));
+            rig.RenderFrame();
+            min = MathF.Min(min, rig.Weapons.Roots[0x2800].Position.Y);
+        }
+        Console.WriteLine($"Weapon under descending pelvis: min Y={min:F4}m");
+        if (!(min > .005f && min < .03f)) throw new Exception("weapon pinned through ground");
+        var contacts = new WeaponFloorContacts();
+        contacts.ObserveMotion(1, -.02f * Vector3.UnitY);
+        contacts.Support(2, Vector3.UnitY, 0);
+        contacts.BeginStep();
+        if (contacts.Pinning(2, 1, Vector3.UnitY) || !contacts.Pinning(2, 1, -Vector3.UnitY))
+            throw new Exception("incorrect support direction");
+        contacts.BeginStep();
+        contacts.BeginStep();
+        if (contacts.Pinning(2, 1, Vector3.UnitY)) throw new Exception("stale pin after separation");
+        contacts.Support(2, Vector3.UnitY, 0);
+        contacts.BeginStep();
+        contacts.Pinning(2, 1, -Vector3.UnitY);
+        contacts.ObserveMotion(1, .02f * Vector3.UnitY);
+        if (contacts.Pinning(2, 1, -Vector3.UnitY)) throw new Exception("stale pin after lift");
+    }
 
     /// <summary>Flat ground; an NPC lies on its back; a long sword and a one-bone off-hand weapon are released above
     /// its chest and fall onto the segment capsules of its body, then onto the ground.</summary>

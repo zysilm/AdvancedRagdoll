@@ -89,16 +89,18 @@ internal sealed class SyntheticSkeletons : IHostSkeletonSource
 internal sealed class SyntheticWorld(Func<float, float, float?> height) : IHostWorldQuery
 {
     public int Rays;
+    public bool LongRaysOnly, MissingNormal;
 
     public bool Raycast(RaycastSite site, Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit)
     {
         Rays++;
         hit = default;
         if (direction != new Vector3(0, -1, 0)) return false;
+        if (LongRaysOnly && maxDistance < 80f) return false;
         var h = height(origin.X, origin.Z);
         if (h is not float y || origin.Y < y || origin.Y - y > maxDistance) return false;
         hit.Point = new Vector3(origin.X, y, origin.Z);
-        hit.Normal = Vector3.UnitY;
+        hit.Normal = MissingNormal ? Vector3.Zero : Vector3.UnitY;
         hit.Distance = origin.Y - y;
         return true;
     }

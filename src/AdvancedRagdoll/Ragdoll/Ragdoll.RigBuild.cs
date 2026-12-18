@@ -274,7 +274,7 @@ public unsafe partial class Ragdoll
             log.Info($"Ragdoll collision geometry: {MeshGeometryStatus}");
         }
 
-        rigBuilder.ApplyStartupLift(bodies, bonePoses);
+        rigBuilder.ApplyStartupLift(bodies, bonePoses, terrainLift);
 
         // What the rig actually weighs, kept so that anything asked to pick it up can size itself
         // against it instead of against a number somebody guessed once.
@@ -1091,7 +1091,7 @@ public unsafe partial class Ragdoll
 
         /// <summary>The startup correction for mesh bodies that start below the ground: the whole rig and its joint
         /// anchors are lifted together.</summary>
-        internal void ApplyStartupLift(in BodyBuildResult bodies, BonePoses poses)
+        internal void ApplyStartupLift(in BodyBuildResult bodies, BonePoses poses, float terrainCorrection)
         {
             var simulation = ctx.Simulation!;
             var boneWorldPositions = poses.WorldPositions;
@@ -1099,12 +1099,9 @@ public unsafe partial class Ragdoll
             var initialMeshPenetrationBone = bodies.InitialMeshPenetrationBone;
             var requiredRigLift = bodies.RequiredRigLift;
 
-            // Proxy envelopes are never lifted as a whole: that fights Ragdoll Follow, which disagrees
-            // with a post-lift root about where the corpse actually is and pops visibly.
-            // Surface meshes cannot rely on solid-volume overlap recovery. Only their
-            // real surfaces request this mandatory startup correction; proxy envelopes are left to
-            // damped contact recovery (a uniform lift would fight Ragdoll Follow).
-            var startupLift = initialMeshPenetration > 0f ? initialMeshPenetration + 0.005f : 0f;
+            // Only a measured uphill overlap may shift proxies. Large proxy lifts fight Follow.
+            var startupLift = MathF.Max(terrainCorrection,
+                initialMeshPenetration > 0f ? initialMeshPenetration + 0.005f : 0f);
             if (startupLift > 0f)
             {
                 // Ordinary corrections are centimetres. Cap corrupt/remote terrain samples so one bad

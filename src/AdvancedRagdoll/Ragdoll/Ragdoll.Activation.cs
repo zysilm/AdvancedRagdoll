@@ -71,6 +71,12 @@ public unsafe partial class Ragdoll
         targetCharacterAddress = characterAddress;
         activationDelay = delay;
         trigger = new RagdollTrigger(mode, delay);
+        terrainProbes = null;
+        terrainLift = 0f;
+        terrainSamples = terrainMisses = 0;
+        terrainRejected = terrainFallbacks = terrainWeakNormals = 0;
+        minimumClearance = float.PositiveInfinity;
+        closestBone = null;
         triggerPoseKnown = false;
         triggerMotionBoneCount = -1;
         triggerStagger = MathF.Max(0f, stagger);
@@ -205,12 +211,14 @@ public unsafe partial class Ragdoll
             {
                 ReadTriggerInputs(dt, out animation, out middleHeight, out moved);
                 if (rec != null) RecTriggerInputs(animation, middleHeight, moved);
+                if (ApproachingTerrain(dt)) return true;
             }
             if (!trigger.Update(dt, elapsed, animation, middleHeight, moved))
                 return false;
             triggeredAt = elapsed;
             if (trigger.Automatic)
-                log.Info($"Ragdoll: physics starts {elapsed:F2}s after death.");
+                log.Info($"Ragdoll: physics starts {elapsed:F2}s after death. actor=0x{targetCharacterAddress:X} " +
+                    $"{TerrainStats()} closest={closestBone ?? "none"} gap={minimumClearance:F3}m");
         }
         return elapsed >= triggeredAt + triggerStagger;
     }
