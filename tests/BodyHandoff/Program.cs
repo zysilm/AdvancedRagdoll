@@ -316,12 +316,28 @@ foreach (var fps in new[] { 30, 60, 144 })
 Console.WriteLine();
 Console.WriteLine("GroundContactMode (start in seconds)");
 foreach (var (number, mode) in new[] { (-5, GroundContactMode.Standard), (0, GroundContactMode.Standard), (1, GroundContactMode.Relaxed),
-             (2, GroundContactMode.SlopesOnly), (3, GroundContactMode.Disabled), (99, GroundContactMode.Disabled) })
+             (2, GroundContactMode.SlopesOnly), (3, GroundContactMode.Disabled), (4, GroundContactMode.Balanced), (99, GroundContactMode.Disabled) })
     Check(GroundContact.ClampMode(number) == mode, $"{number} is {mode}");
-Check(GroundContact.Labels.SequenceEqual(new[] { "Standard", "Relaxed", "Only on slopes", "Disabled" }) &&
+Check(GroundContact.Labels.SequenceEqual(new[] { "Standard", "Relaxed", "Only on slopes", "Disabled", "Balanced" }) &&
       GroundContact.Labels.Length == Enum.GetValues<GroundContactMode>().Length, "a label for each");
 Check(new HostSettings().GroundContactMode == 0, "Standard unless set");
 
+Act KneelingSinking(float depth)
+{
+    var act = Act.Death(topple: false);
+    act.Sink = t => depth * Math.Clamp((t - 1.5f) / 0.3f, 0f, 1f);
+    return act;
+}
+// The collapse run 1.4 times faster, so the body lies from 2.36 s; its sink rises by `rate` m/s from 2.3 s until it is `depth` deep.
+Act EarlyLie(float depth, float rate)
+{
+    var act = Act.Death();
+    var posture = act.Posture;
+    act.Posture = t => posture(MathF.Min(t * 1.4f, 3.3f));
+    act.KneelsFrom /= 1.4f;
+    act.Sink = t => MathF.Min(depth, rate * MathF.Max(t - 2.3f, 0f));
+    return act;
+}
 Act Sinking(float depth)
 {
     var act = Act.Death();
@@ -332,7 +348,7 @@ var onBody = OntoLying(0.35f, 0.85f, 90f);
 foreach (var fps in new[] { 30, 60, 144 })
 {
     Run[] Modes(Func<Stage, Act> scene, float slope = 0f) =>
-        Enumerable.Range(0, 4).Select(m => Play(scene, fps: fps, ground: m, slope: slope)).ToArray();
+        Enumerable.Range(0, 5).Select(m => Play(scene, fps: fps, ground: m, slope: slope)).ToArray();
     void Expect(string name, Run[] runs, string expected)
     {
         Console.WriteLine($"  {name} {fps}fps: " + string.Join("  ", runs.Select((r, m) => $"{GroundContact.Labels[m]} {r.Start:F2}")));
@@ -340,18 +356,33 @@ foreach (var fps in new[] { 30, 60, 144 })
         // G ground, B body, - neither: the animation plays out.
         var was = string.Concat(runs.Select(r => r.Ground != null ? 'G' : r.Line != null ? 'B' : '-'));
         Check(was == expected, $"{name} {fps}fps: {expected} (was {was})");
-        for (var m = 0; m < 4; m++)
+        for (var m = 0; m < 5; m++)
             Check(expected[m] == '-' ? runs[m].Start >= runs[3].Start : runs[m].Start < runs[3].Start, $"{name} {fps}fps: {GroundContact.Labels[m]} {(expected[m] == '-' ? "plays out" : "starts early")}");
         Check(runs.All(r => r.Errors.Count == 0), $"{name} {fps}fps: no warning");
     }
-    Expect("flat floor, normal collapse", Modes(_ => Sinking(0.03f)), "G---");
-    Expect("flat floor, chest sinks 9 cm", Modes(_ => Sinking(0.09f)), "GG--");
+    Expect("flat floor, normal collapse", Modes(_ => Sinking(0.03f)), "G----");
+    Expect("flat floor, chest sinks 9 cm", Modes(_ => Sinking(0.09f)), "GG--G");
     var slope = Modes(_ => Act.Death(), 0.3f);
-    Expect("rising slope", slope, "GGG-");
-    Check(slope[0].Start == slope[1].Start && slope[1].Start == slope[2].Start, $"rising slope {fps}fps: the first three on the same frame");
+    Expect("rising slope", slope, "GGG-G");
+    Check(slope[0].Start == slope[1].Start && slope[1].Start == slope[2].Start && slope[2].Start == slope[4].Start, $"rising slope {fps}fps: the others on the same frame");
     var body = Modes(onBody);
-    Expect("onto a body", body, "BBB-");
-    Check(body[0].Start == body[1].Start && body[1].Start == body[2].Start, $"onto a body {fps}fps: the first three on the same frame");
+    Expect("onto a body", body, "BBB-B");
+    Check(body[0].Start == body[1].Start && body[1].Start == body[2].Start && body[2].Start == body[4].Start, $"onto a body {fps}fps: the others on the same frame");
+    // Balanced: only the head or chest arriving starts it; a body that kneels or props itself on a hand or knee does not.
+    Expect("kneeling, knees 8 cm in", Modes(_ => KneelingSinking(0.08f)), "-----");
+    // Balanced: arrived and nearly still starts it; arriving while still going down fast does not, until it is 1.5 cm in.
+    {
+        var settled = Play(_ => EarlyLie(0.03f, 1f), fps: fps, ground: 4);
+        var disabled = Play(_ => EarlyLie(0.03f, 1f), fps: fps, ground: 3);
+        var enhanced = Play(_ => EarlyLie(0.03f, 1f), fps: fps, ground: 0);
+        Console.WriteLine($"  early lying, head 3 cm up {fps}fps: Enhanced {enhanced.Start:F2}  Balanced {settled.Start:F2}  Disabled {disabled.Start:F2}");
+        Check(settled.Ground != null && settled.Ground.Contains("mode=Balanced"), $"early lying {fps}fps: Balanced starts on the ground contact");
+        Check(settled.Start < disabled.Start - 0.1f && settled.Start >= enhanced.Start, $"early lying {fps}fps: Balanced starts once the body is down and still, before the animation would");
+        var fast = Play(_ => EarlyLie(0.045f, 0.6f), fps: fps, ground: 4);
+        Console.WriteLine($"  still sinking at 0.6 m/s {fps}fps: Balanced {fast.Start:F2}");
+        Check(fast.Ground != null && fast.Start >= 2.3f + 0.045f / 0.6f, $"early lying {fps}fps: still sinking fast, it waits until the sinking has stopped or is 1.5 cm deep");
+    }
+    Expect("flat floor, chest sinks 6 cm", Modes(_ => Sinking(0.06f)), "G---G");
     Check(body[3].Start == Play(onBody, handoff: false, fps: fps).Start, $"onto a body {fps}fps: Disabled starts when the library without the body handoff does");
 }
 var wild = Play(_ => Sinking(0.09f), ground: 99);

@@ -18,6 +18,13 @@ public enum GroundContactMode
     SlopesOnly = 2,
     /// <summary>Nothing: neither the ground nor another character.</summary>
     Disabled = 3,
+    /// <summary>Between <see cref="Standard"/> and <see cref="Relaxed"/>: on flat ground the upper body has arrived:
+    /// the head or chest within 6.5 cm of the ground and nearly still for 0.1 s, or 1.5 cm into it, with the other one
+    /// of the two below 25 cm (a kneeling body bowing its head does not count); or the hips 5 cm into it with the head
+    /// or chest within 15 cm. No prediction; hands, forearms and shins
+    /// never count. The same rules as the others for rising ground and another character. Added after the others:
+    /// saved numbers stay valid.</summary>
+    Balanced = 4,
 }
 
 /// <summary>The names of the <see cref="GroundContactMode"/> choices, and reading one from a saved number.</summary>
@@ -29,8 +36,9 @@ internal static class GroundContact
         "Relaxed",
         "Only on slopes",
         "Disabled",
+        "Balanced",
     };
 
     public static GroundContactMode ClampMode(int mode)
-        => (GroundContactMode)Math.Clamp(mode, 0, Labels.Length - 1);
+        => mode >= Labels.Length ? GroundContactMode.Disabled : (GroundContactMode)Math.Max(mode, 0); // too large: the safe end, as before the choices grew
 }

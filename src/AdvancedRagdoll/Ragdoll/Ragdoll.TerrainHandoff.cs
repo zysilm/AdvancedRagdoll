@@ -17,6 +17,10 @@ public unsafe partial class Ragdoll
     private string TerrainStats() => $"terrain samples={terrainSamples} misses={terrainMisses} " +
         $"rejected={terrainRejected} longRays={terrainFallbacks} weakNormals={terrainWeakNormals}";
     private float minimumClearance;
+    // Balanced: how long (seconds) the head and the chest have each been down and nearly still, in a row.
+    private float headSettledFor, chestSettledFor;
+    private const float BalancedSettleHeight = .065f, BalancedSettleSpeed = .25f, BalancedSettleTime = .1f,
+        BalancedSunkDepth = .015f, BalancedOtherLow = .25f, BalancedHipsDepth = .05f, BalancedHipsUpperLow = .15f;
     private string? closestBone;
 
     // Predict only during automatic waits. Sample at the moving bone's destination,
@@ -86,6 +90,10 @@ public unsafe partial class Ragdoll
         string? contact = null;
         var worst = float.PositiveInfinity;
         var rise = 0f;
+        var upperBodyGap = float.PositiveInfinity; // lowest head or chest gap so far (probed before the pelvis)
+        float headGap = float.PositiveInfinity, chestGap = float.PositiveInfinity, headHere = 0f, chestHere = 0f;
+        float hipsGap = float.PositiveInfinity, hipsHere = 0f;
+        bool headSettling = false, chestSettling = false;
         foreach (var (index, radius, name) in terrainProbes)
         {
             if ((uint)index >= (uint)handoffPrevCount) continue;
@@ -114,12 +122,19 @@ public unsafe partial class Ragdoll
             var uphill = ahead - floor >= .05f && future.Y <= ahead && future.Y - ahead < gap;
             var head = name == skeletonProfile.Landmarks.Head;
             var chest = name == skeletonProfile.Landmarks.Chest;
+            if (head || chest) upperBodyGap = MathF.Min(upperBodyGap, gap);
+            var down = gap < BalancedSettleHeight && velocity.Y > -BalancedSettleSpeed;
+            if (head) { headGap = gap; headHere = here; headSettling = down; }
+            else if (chest) { chestGap = gap; chestHere = here; chestSettling = down; }
+            else if (name == skeletonProfile.Landmarks.Pelvis) { hipsGap = gap; hipsHere = here; }
             // Relaxed: only what has clearly sunk in, not what is about to touch or grazes. The death animations lay
             // the body on flat ground by themselves, a few centimetres deep.
+            // Balanced: the upper body has arrived; decided after the loop, once head, chest and hips are known.
             var crossing = mode switch
             {
                 GroundContactMode.SlopesOnly => false,
                 GroundContactMode.Relaxed => (head || chest) && gap < -.05f,
+                GroundContactMode.Balanced => false,
                 _ => head || chest
                     ? gap < -.02f || (gap <= (head ? .04f : .02f) && velocity.Y < -.05f && future.Y < ahead - .025f)
                     : gap < -.035f,
@@ -130,6 +145,32 @@ public unsafe partial class Ragdoll
             worst = gap;
             contact = name;
             rise = here - floor;
+        }
+        if (mode == GroundContactMode.Balanced)
+        {
+            // Head or chest has arrived: within 6.5 cm of the ground and nearly still for 0.1 s in a row, or 1.5 cm into
+            // it. The other one is low as well (below 25 cm), so a bowing head on a kneeling body does not count. Or the
+            // hips are 5 cm in with the head or chest low. No prediction, limbs never count. Time, not frames, so the
+            // frame rate does not matter.
+            headSettledFor = headSettling && chestGap < BalancedOtherLow ? headSettledFor + dt : 0f;
+            chestSettledFor = chestSettling && headGap < BalancedOtherLow ? chestSettledFor + dt : 0f;
+            bool Arrived(float gap, float settledFor, float otherGap) =>
+                otherGap < BalancedOtherLow && (gap < -BalancedSunkDepth || settledFor >= BalancedSettleTime);
+            if (hipsGap < -BalancedHipsDepth && upperBodyGap < BalancedHipsUpperLow && hipsGap < worst)
+            {
+                worst = hipsGap; contact = skeletonProfile.Landmarks.Pelvis; rise = hipsHere - floor;
+                terrainLift = MathF.Max(terrainLift, Math.Clamp(-hipsGap, 0f, .025f));
+            }
+            if (Arrived(headGap, headSettledFor, chestGap) && headGap < worst)
+            {
+                worst = headGap; contact = skeletonProfile.Landmarks.Head; rise = headHere - floor;
+                terrainLift = MathF.Max(terrainLift, Math.Clamp(-headGap, 0f, .025f));
+            }
+            if (Arrived(chestGap, chestSettledFor, headGap) && chestGap < worst)
+            {
+                worst = chestGap; contact = skeletonProfile.Landmarks.Chest; rise = chestHere - floor;
+                terrainLift = MathF.Max(terrainLift, Math.Clamp(-chestGap, 0f, .025f));
+            }
         }
         if (contact == null) return false;
         log.Info($"Ragdoll: terrain handoff actor=0x{targetCharacterAddress:X} bone={contact} gap={worst:F3}m " +

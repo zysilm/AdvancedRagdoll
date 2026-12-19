@@ -73,6 +73,7 @@ public unsafe partial class Ragdoll
         trigger = new RagdollTrigger(mode, delay);
         terrainProbes = null;
         terrainLift = 0f;
+        headSettledFor = chestSettledFor = 0f;
         terrainSamples = terrainMisses = 0;
         terrainRejected = terrainFallbacks = terrainWeakNormals = 0;
         minimumClearance = float.PositiveInfinity;

@@ -50,6 +50,8 @@ internal static class PoseHoldTuning
 
     // "Hold the legs": hip, knee, ankle. A residual of 0 = back to the built motor.
     public static float HoldLegsTension = 1.5f, HoldLegsHold = 2.5f, HoldLegsDecay = 1.5f, HoldLegsResidual = 1.5f;
+    /// <summary>"Hold the legs" lets a leg down whose foot is in the air at hand-off, instead of holding it up.</summary>
+    public static bool LetDownRaisedLegs = true;
     // "Hold the pose": legs and spine (and the arms, see HoldPoseArms); never head and neck.
     public static float HoldPoseTension = 1.5f, HoldPoseHold = 2.5f, HoldPoseDecay = 1.5f, HoldPoseResidual = 1.5f;
     // "Slow slump": the whole body starts at one tension and lets go in order, down to the built motor.
@@ -154,9 +156,10 @@ public unsafe partial class Ragdoll
             log.Info($"Ragdoll: guidance {setting} -> None (start {state.Class}, hips {state.HipsHeight:F2} m, scale {state.Scale:F2}, pelvis {state.PelvisSpeed:F2} m/s)");
             return;
         }
-        var (joints, grounded) = poseHold.Begin(profile);
+        var (joints, grounded, lowered) = poseHold.Begin(profile);
         log.Info($"Ragdoll: guidance {setting} -> {profile} (start {state.Class}, hips {state.HipsHeight:F2} m, scale {state.Scale:F2}, " +
-                 $"pelvis {state.PelvisSpeed:F2} m/s): {joints} joint(s) held, {grounded} body(ies) held to the ground");
+                 $"pelvis {state.PelvisSpeed:F2} m/s): {joints} joint(s) held, {grounded} body(ies) held to the ground" +
+                 (lowered > 0 ? $", {lowered} leg joint(s) in the air let down" : ""));
     }
 
     /// <summary>The start state of the rig as built: hips, chest and head are the bones' own places (as the plugin's
@@ -253,11 +256,11 @@ public unsafe partial class Ragdoll
 
         /// <summary>Starts a profile on the rig as built; how many joints it holds and how many bodies it holds to
         /// the ground.</summary>
-        internal (int Joints, int Grounded) Begin(RagdollTensionProfile profile)
+        internal (int Joints, int Grounded, int Lowered) Begin(RagdollTensionProfile profile)
         {
             Stop();
             var simulation = ctx.Simulation;
-            if (simulation == null) return (0, 0);
+            if (simulation == null) return (0, 0, 0);
 
             // The bodies, their weights and which of them rest on the ground.
             var bodies = ctx.Bodies;
@@ -310,6 +313,22 @@ public unsafe partial class Ragdoll
                 return false;
             }
 
+            // Whether a foot at the end of this body's chain rests on the ground (any part of a chain that has none).
+            bool FootDown(int root)
+            {
+                bool foot = false, any = false;
+                for (var i = 0; i < bodies.Count; i++)
+                {
+                    if (!Below(i, root) || !IsSkeletonBody(bodies[i].Name)) continue;
+                    var isFoot = InferAnatomicalRole(ctx.Profile, bodies[i].Name, null, false) is SkeletonBoneRole.Ankle or SkeletonBoneRole.Foot;
+                    if (isFoot && Grounded(i)) return true;
+                    foot |= isFoot;
+                    any |= Grounded(i);
+                }
+                return !foot && any;
+            }
+
+            var lowered = 0;
             var names = new List<string>(joints.MotorBones);
             names.Sort(string.CompareOrdinal); // the same order every run (the motor table is a dictionary)
             foreach (var bone in names)
@@ -318,6 +337,15 @@ public unsafe partial class Ragdoll
                 if (group == Group.Loose || EnvelopeFor(profile, group) is not { } envelope) continue;
                 if (!joints.TryGetMotorJoint(bone, out var child, out var parent, out var built) ||
                     !index.TryGetValue(child.Value, out var c) || !index.TryGetValue(parent.Value, out var p)) continue;
+
+                // A leg is held only when its foot is down. The tension carries the leg's whole weight, so a leg that is
+                // still in the air at hand-off would stay there for good: that one is let down, damped.
+                if (group == Group.Legs && !ctx.IsGeneric && profile == RagdollTensionProfile.HoldLegs && PoseHoldTuning.LetDownRaisedLegs && !FootDown(c) &&
+                    EnvelopeFor(RagdollTensionProfile.SlowSlump, group) is { } letDown)
+                {
+                    envelope = letDown;
+                    lowered++;
+                }
 
                 // The joint sits at the child's end towards its parent.
                 var towards = position[p] - position[c];
@@ -373,7 +401,7 @@ public unsafe partial class Ragdoll
             fade = -1f;
             Active = held.Count > 0 || grounded.Count > 0;
             Apply(0f);
-            return (held.Count, grounded.Count);
+            return (held.Count - lowered, grounded.Count, lowered);
         }
 
         /// <summary>Advances the envelopes; true while something changed (the bodies must be awake to feel it).</summary>

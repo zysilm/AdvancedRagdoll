@@ -44,7 +44,7 @@ internal sealed class TensionSettings : IHostSettingsSource
     }
 }
 
-internal enum StartPose { SideLying, Kneeling }
+internal enum StartPose { SideLying, Kneeling, SupineLegUp, SupineKneesUp }
 
 /// <summary>The synthetic humanoid of the collapse golden test on flat ground, started in a pose, with a tension profile.</summary>
 internal sealed class TensionRig : IDisposable
@@ -84,6 +84,28 @@ internal sealed class TensionRig : IDisposable
             // Lying on its left side, a few centimetres above the ground, knees bent as in the stance.
             skeleton.RootTransform = new RootTransform(new Vector3(0f, 0.27f, 0f),
                 Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2f), Vector3.One);
+        }
+        else if (pose is StartPose.SupineLegUp or StartPose.SupineKneesUp)
+        {
+            // On its back. Leg up: the left leg flat, the right one stretched 50 degrees up. Knees up: both feet planted.
+            for (var side = 0; side < 2; side++)
+            {
+                var sx = side == 0 ? 1f : -1f;
+                var b = side == 0 ? 18 : 23;
+                var hip = new Vector3(0.10f * sx, 0.91f, 0f);
+                var up = pose == StartPose.SupineKneesUp ? 55f : side == 1 ? 50f : 0f;
+                var down = pose == StartPose.SupineKneesUp ? -60f : up;
+                Vector3 Dir(float deg) => new(0f, -MathF.Cos(deg * MathF.PI / 180f), MathF.Sin(deg * MathF.PI / 180f));
+                var knee = hip + Dir(up) * 0.42f;
+                var ankle = knee + Dir(down) * 0.40f;
+                skeleton.SetBone(b, hip);
+                skeleton.SetBone(b + 1, knee);
+                skeleton.SetBone(b + 2, knee + Dir(down) * 0.05f);
+                skeleton.SetBone(b + 3, ankle);
+                skeleton.SetBone(b + 4, ankle + Dir(pose == StartPose.SupineKneesUp ? 0f : up + 60f) * 0.12f);
+            }
+            skeleton.RootTransform = new RootTransform(new Vector3(0f, 0.13f, 0f),
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f), Vector3.One);
         }
         else
         {
@@ -268,6 +290,22 @@ internal static class RigRuns
             foreach (var line in rig.Output.Log.Where(l => !l.Contains("guidance", StringComparison.Ordinal)).Take(2)) Console.WriteLine("    " + line);
         }
         PoseHoldTuning.Softness = 0f;
+
+        Console.WriteLine();
+        Console.WriteLine("== G. Lying with a leg in the air: it comes down; feet that are planted stay (heights in m: right foot, right knee) ==");
+        foreach (var pose in new[] { StartPose.SupineLegUp, StartPose.SupineKneesUp })
+        foreach (var letDown in new[] { false, true })
+        {
+            PoseHoldTuning.LetDownRaisedLegs = letDown;
+            using var rig = new TensionRig(pose, RagdollTensionProfile.Auto);
+            while (rig.Simulation == null) rig.RenderFrame();
+            string At() => $"{F(rig.Height("leg_d_r"), "F2")}/{F(rig.Height("leg_b_r"), "F2")}";
+            var line = At();
+            for (var i = 1; i <= 600; i++) { rig.RenderFrame(); if (i is 15 or 30 or 60 or 120 or 600) line += $"  {i / 60f:0.##}s {At()}"; }
+            Console.WriteLine($"{pose}, let down {(letDown ? "on " : "off")}: start {line} | {rig.Output.Log.First(l => l.Contains("guidance", StringComparison.Ordinal))}");
+            if (letDown && pose == StartPose.SupineLegUp && rig.Height("leg_d_r") > 0.15f) { Console.WriteLine("FAIL: the raised leg stays up"); Environment.ExitCode = 1; }
+        }
+        PoseHoldTuning.LetDownRaisedLegs = true;
 
         Console.WriteLine();
         Console.WriteLine("== F. A released joint comes back to its tension (budget of the left calf's motor, N m, read from the solver) ==");
