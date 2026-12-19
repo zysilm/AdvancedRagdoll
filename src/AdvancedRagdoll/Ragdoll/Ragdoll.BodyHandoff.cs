@@ -67,9 +67,9 @@ public unsafe partial class Ragdoll
     /// <para>Measured on 65 recorded deaths: the hips stay within 7 % of
     /// their standing height while the stance sways and blends, drop to the knees (50 %) in 0.3 s at up to 2.9 m/s,
     /// stay there for 1-1.5 s, and topple with head, chest and hips at 0.5-2.9 m/s. The limits below were checked by
-    /// playing those deaths next to a lying and a standing body at 15 000 places around them: 96 % of the falls that
-    /// went 5 cm or more into the other body start, half of them 0.12 s or more before they are that deep, and 0.5 % of
-    /// those that never touch it.</para>
+    /// playing those deaths next to a lying and a standing dressed body at 20 000 places around them: 93 % of the falls
+    /// that went 5 cm or more into the parts that count start, half of them 0.08 s or more before they are that deep, and
+    /// 2 % of those that never touch them.</para>
     /// </summary>
     private sealed class BodyHandoff
     {
@@ -260,6 +260,9 @@ public unsafe partial class Ragdoll
                     Examine(part, other, known ? track.Previous : null, dt, out var contact);
                     // The overlap that was there when the collapse began is not a contact, until the two have separated.
                     if (!collapsing || first) track.Overlap[p] = MathF.Max(0f, -contact.NearestGap);
+                    // The other one just went down (or got up) and its forearms and shins count from now on: where they
+                    // already overlap is no landing on them.
+                    else if (track.Count != other.Count) track.Overlap[p] = MathF.Max(track.Overlap[p], -contact.NearestGap);
                     else if (contact.NearestGap > SeparatedGap) track.Overlap[p] = 0f;
                     if (!collapsing || (!part.Core && drop < LimbDrop)) continue;
                     var allowed = track.Overlap[p] > 0f ? track.Overlap[p] + OverlapExtraDepth : 0f;

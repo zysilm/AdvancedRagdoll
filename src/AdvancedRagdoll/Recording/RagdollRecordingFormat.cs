@@ -218,7 +218,8 @@ internal enum RecordType : ushort
 
     /// <summary>count:i32, then per character: actor:u64, ragdoll:bool (moved by its own ragdoll), bones:I32Array,
     /// ends:Vector3Array (2 per capsule), radii:F32Array. The volumes of the characters near the waiting target this
-    /// frame, which the body handoff decides on (Ragdoll.BodyHandoff.cs). Written only in frames with a character near:
+    /// frame, which the body handoff decides on (Ragdoll.BodyHandoff.cs): in recordings of library 0.1.0-beta.11 all
+    /// their collision capsules, later only those that are body. Written only in frames with a character near:
     /// an older recording, or one of a character dying alone, has none, and a replay then sees nobody.</summary>
     NearBodies = 33,
 

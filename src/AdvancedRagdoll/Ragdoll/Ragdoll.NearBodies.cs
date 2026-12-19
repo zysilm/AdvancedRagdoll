@@ -12,14 +12,15 @@ namespace AdvancedRagdoll;
 
 public unsafe partial class Ragdoll
 {
-    /// <summary>A character's collision capsules as fixed data (which segments, how thick), built once per skeleton.</summary>
+    /// <summary>A character's body as capsules, as fixed data (which segments, how thick, whether they count only while
+    /// its own ragdoll moves it), built once per skeleton.</summary>
     private sealed class BodyVolumeTemplate
     {
         public nint Draw;
         public int BoneCount;
         public Vector3 Scale;
         public int Count;
-        public (int Bone, int Parent, float HalfLength, float Radius, float Center)[] Segments = Array.Empty<(int, int, float, float, float)>();
+        public (int Bone, int Parent, float HalfLength, float Radius, float Center, bool OnlyDown)[] Segments = Array.Empty<(int, int, float, float, float, bool)>();
         public string?[] Names = Array.Empty<string?>();
         /// <summary>Where the capsules were when they were last posed: a sphere around them (its centre from the root), and
         /// when that was. Radius 0: never yet.</summary>
@@ -30,9 +31,9 @@ public unsafe partial class Ragdoll
     /// <summary>
     /// The bodies a waiting ragdoll may fall onto: every character the host lets it collide with (its selected NPCs and
     /// extra collision actors), the local player, and every character with a ragdoll (the pose board), so a ragdoll made
-    /// without collision targets still sees the bodies on the ground. Each is given as the capsules the started ragdoll
-    /// would collide with (<see cref="CharacterColliders.DescribeVolume"/>), posed by its own ragdoll's published pose
-    /// when physics drives it, by its animation otherwise.
+    /// without collision targets still sees the bodies on the ground. Each is given as the capsules of its body, without
+    /// cloth, tail, weapons, hands and feet (<see cref="CharacterColliders.DescribeVolume"/>), posed by its own ragdoll's
+    /// published pose when physics drives it, by its animation otherwise.
     /// <para>Cost: the candidates are listed a few times a second; every frame each one is only checked for being alive
     /// and for its distance, and bones are read for those within reach alone (others: a few times a second).</para>
     /// </summary>
@@ -191,6 +192,7 @@ public unsafe partial class Ragdoll
             for (var i = 0; i < template.Count; i++)
             {
                 ref var s = ref template.Segments[i];
+                if (s.OnlyDown && !body.Ragdoll) continue;
                 if (s.Bone >= pose.Length || s.Parent >= pose.Length) continue;
                 var p = pose[s.Parent].Translation;
                 var c = pose[s.Bone].Translation;

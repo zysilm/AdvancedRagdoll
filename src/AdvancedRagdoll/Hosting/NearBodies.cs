@@ -9,7 +9,7 @@ using AdvancedRagdoll.Recording;
 
 namespace AdvancedRagdoll.Hosting;
 
-/// <summary>One capsule of a character's volume, in world space: the same capsules a ragdoll collides with.</summary>
+/// <summary>One capsule of a character's volume, in world space: the parts of it a falling body lands on.</summary>
 internal struct BodyCapsule
 {
     public Vector3 A, B;

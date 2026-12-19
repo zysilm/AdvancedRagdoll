@@ -852,10 +852,11 @@ public unsafe partial class Ragdoll
         }
 
         /// <summary>
-        /// The capsules <see cref="BuildBoneCollision"/> would give this character, without a simulation: the same
-        /// segments, sizes and limit, so a body whose death animation still plays is tested against what it will
-        /// collide with once physics starts (Ragdoll.NearBodies.cs). One is left out: the segment from the skeleton's
-        /// root marker on the floor to the hips, which runs through empty air and would start a fall onto nothing.
+        /// The volume a falling body is tested against before physics starts (Ragdoll.NearBodies.cs): the segments that are
+        /// body (<see cref="LandingParts"/>), not the colliders <see cref="BuildBoneCollision"/> makes. Those are the
+        /// longest segments of the skeleton, which on a dressed character are its skirt, holsters and tail, and hardly ever
+        /// its short spine segments. Limbs have the colliders' shape. The trunk is as thick as the profile's bones there:
+        /// the colliders' limit of 45 % of a segment's length would make a chest 5 cm thick.
         /// </summary>
         internal void DescribeVolume(IHostSkeleton ns, BodyVolumeTemplate template)
         {
@@ -864,33 +865,47 @@ public unsafe partial class Ragdoll
             var capsuleRadius = autoSize ? NpcDefaultBoneRadius : NpcDefaultBoneRadius * scale;
             var profileRadii = autoSize ? BuildHumanoidCollisionRadiusMap(ns) : null;
             var autoContext = autoSize ? BuildNpcAutoCollisionContext(ns) : default;
-            var segments = new List<(float Length, int Bone, int Parent)>();
-            var boneCount = Math.Min(ns.BoneCount, ns.ParentCount);
-            var pose = ns.ModelPose;
-            for (var i = 1; i < boneCount; i++)
+            var parts = LandingParts.Classify(ns, ctx.Profile);
+            var segments = new List<(int Bone, int Parent, float HalfLength, float Radius, float Center, bool OnlyDown)>();
+            var names = new List<string?>();
+            string? Name(int bone) => bone < ns.BoneNameCount ? ns.BoneName(bone) : null;
+            float Thickness(int bone, int parent) => profileRadii == null ? 0f
+                : MathF.Max(profileRadii.GetValueOrDefault(bone), profileRadii.GetValueOrDefault(parent));
+            for (var i = 1; i < parts.Length; i++)
             {
+                if (parts[i] == LandingPart.None) continue;
                 var parent = ns.Parent(i);
-                if (parent < 0 || parent >= ns.BoneCount) continue;
-                var from = pose[parent].Translation;
-                var to = pose[i].Translation;
-                var length = Vector3.Distance(new Vector3(from.X, from.Y, from.Z), new Vector3(to.X, to.Y, to.Z));
-                var fromMarker = ns.Parent(parent) < 0 && new Vector3(from.X, from.Y, from.Z).Length() < 0.01f;
-                if (length >= NpcMinSegmentLength && !fromMarker) segments.Add((length, i, parent));
+                var length = LandingParts.SegmentLength(ns, parent, i);
+                if (!(length >= NpcMinSegmentLength) || LandingParts.IsRootMarker(ns, parent)) continue;
+                var (radius, halfLength, center) =
+                    SegmentShape(i, parent, length, autoSize, scale, capsuleRadius, profileRadii, autoContext);
+                var thickness = Thickness(i, parent);
+                if (thickness > 0f)
+                {
+                    radius = MathF.Max(radius, MathF.Min(thickness, length * (parts[i] == LandingPart.Trunk ? 0.9f : 0.45f)));
+                    halfLength = MathF.Max(0.01f, length * 0.5f - radius);
+                }
+                segments.Add((i, parent, halfLength, radius, center, parts[i] == LandingPart.LowerLimb));
+                names.Add($"{Name(parent)}>{Name(i)}");
             }
-            segments.Sort((a, b) => a.Length != b.Length ? b.Length.CompareTo(a.Length) : a.Bone.CompareTo(b.Bone));
+            // The head beyond its bone, where only hair, ears and the face go on: along the neck.
+            var head = ResolveBoneIndex(ns, ctx.Profile.Landmarks.Head);
+            if (head > 0 && head < parts.Length && parts[head] == LandingPart.Trunk)
+            {
+                var neck = ns.Parent(head);
+                var length = LandingParts.SegmentLength(ns, neck, head);
+                var radius = MathF.Min(Thickness(head, head), length * 0.9f);
+                if (length >= NpcMinSegmentLength && radius > 0f)
+                {
+                    segments.Add((head, neck, radius * 0.5f, radius, 1f + radius * 0.5f / length, false));
+                    names.Add(Name(head));
+                }
+            }
             template.Draw = ns.DrawIdentity;
             template.BoneCount = ns.BoneCount;
-            template.Count = Math.Min(segments.Count, NpcMaxCollisionSegments);
-            template.Segments = new (int, int, float, float, float)[template.Count];
-            template.Names = new string?[template.Count];
-            for (var k = 0; k < template.Count; k++)
-            {
-                var (length, bone, parent) = segments[k];
-                var (radius, halfLength, center) =
-                    SegmentShape(bone, parent, length, autoSize, scale, capsuleRadius, profileRadii, autoContext);
-                template.Segments[k] = (bone, parent, halfLength, radius, center);
-                template.Names[k] = bone < ns.BoneNameCount ? ns.BoneName(bone) : null;
-            }
+            template.Count = segments.Count;
+            template.Segments = segments.ToArray();
+            template.Names = names.ToArray();
         }
 
         // Which of another character's bones it attacks with, and which its light collision body follows:

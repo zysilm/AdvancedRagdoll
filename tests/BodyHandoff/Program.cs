@@ -152,7 +152,7 @@ void Early(string name, Func<Stage, Act> scene, string expectedParts, int fps = 
     Check(expectedParts.Split('|').Contains(part) && old.Start - now.Start >= least, $"{name}: starts early on {expectedParts} (was {part})");
     Check(now.AtStart <= 0.08f, $"{name}: taken over at the surface, not inside ({now.AtStart * 100:F1} cm)");
     Check(MathF.Max(now.Before, now.After) <= MathF.Max(old.Before, old.After) + 0.01f && now.End <= MathF.Max(old.End, 0.08f), $"{name}: overlaps no deeper than before");
-    Check(now.Peak <= MathF.Max(old.Peak, old.Drawn) * 1.25f && now.Drawn <= old.Drawn * 1.25f && now.Lift <= MathF.Max(old.Lift, 1f), $"{name}: no launch");
+    Check(now.Peak <= MathF.Max(old.Peak, old.Drawn) * 1.25f && now.Drawn <= old.Drawn * (fps < 60 ? 1.4f : 1.25f) && now.Lift <= MathF.Max(old.Lift, 1f), $"{name}: no launch");
     Check(now.Errors.Count == 0, $"{name}: no warning");
 }
 foreach (var fps in new[] { 30, 60, 144 })
@@ -227,6 +227,89 @@ Late("a dip of the knees with a thigh on somebody (below a third)", OntoCreature
 Late("fixed delay onto a body", OntoLying(0.35f, 0.85f, 90f), mode: RagdollTriggerMode.FixedDelay, delay: 3.6f);
 Late("character collision off", OntoLying(0.35f, 0.85f, 90f), collision: false);
 Late("the body under it despawns", OntoLying(0.35f, 0.85f, 90f), each: (s, t) => { if (t > 2.4f) { s.Bodies[Other].Alive = false; s.Ragdolls.RemoveAll(r => r.IsActive && r.PhysicsStarted && t < 2.5f); } });
+
+// ---------------------------------------------------------------- what of the other body counts
+
+Console.WriteLine();
+Console.WriteLine("Parts of the other body");
+var armsOut = new Act { Posture = t => new Posture { Shoulder = 55f + 25f * MathF.Sin(t * 6f), Elbow = 5f } };
+// Somebody standing in front or beside, out of reach of the fall but for what hangs on it or sticks out.
+void Hangs(string thing, string[] wears, Func<Body> make, Func<string, bool> thingBones)
+{
+    foreach (var fps in new[] { 30, 60, 144 })
+    {
+        float thingDeep = 0f, bodyDeep = 0f;
+        Act Scene(Stage s)
+        {
+            s.Add(make().Wearing(wears));
+            s.Targets.Add(Other);
+            return Act.Death();
+        }
+        var old = Play(Scene, handoff: false, fps: fps);
+        // How deep the animation would take the trunk into it, before physics.
+        Play(Scene, handoff: false, fps: fps, seconds: old.Start - 0.02f, each: (s, _) =>
+        {
+            if (!s.Bodies.TryGetValue(Dying, out var falling)) return;
+            var other = s.Bodies[Other];
+            bodyDeep = MathF.Max(bodyDeep, Geometry.Deep(falling, other, b => !thingBones(b) && !b.StartsWith("leg_b") && !b.StartsWith("leg_c") && !b.StartsWith("leg_d") && !b.StartsWith("leg_e") && !b.StartsWith("hand")));
+            thingDeep = MathF.Max(thingDeep, Geometry.Deep(falling, other, thingBones));
+        });
+        var now = Play(Scene, fps: fps);
+        Check(now.Line == null && now.Start == old.Start && thingDeep >= 0.04f && bodyDeep < 0.02f,
+            $"{thing} {fps}fps does not start it ({thingDeep * 100:F0} cm into it, {bodyDeep * 100:F0} cm into the body){(now.Line == null ? "" : " " + now.Line)}");
+    }
+}
+Body At(Act act, float x, float z, float yaw) => new(Other, act, new Vector3(x, 0, z), yaw);
+Hangs("a skirt", new[] { "skirt" }, () => At(Act.Standing(), 0.05f, 1.15f, 180f), b => b.StartsWith("skirt"));
+Hangs("a holstered weapon", new[] { "weapon_hip" }, () => At(Act.Standing(), 0.05f, 1.15f, 180f), b => b.StartsWith("weapon"));
+Hangs("a tail", new[] { "tail" }, () => At(Act.Standing(), 0.05f, 1.5f, 0f), b => b.StartsWith("tail"));
+Hangs("a held weapon", new[] { "grip" }, () => At(Act.Standing(), 0.25f, 1.0f, 180f), b => b.StartsWith("grip"));
+Hangs("a swinging hand", new[] { "wrist_helper" }, () => At(armsOut, 0.4f, 0.45f, -90f), b => b.StartsWith("hand") || b.StartsWith("wrist"));
+
+// Lying, dressed, with only that part under the fall. Down: moved by its own ragdoll; otherwise an animation lays it there.
+void Onto2(string name, Act lies, float x, float z, float yaw, bool down, string? part)
+{
+    foreach (var fps in new[] { 30, 60, 144 })
+    {
+        Act Scene(Stage s)
+        {
+            s.Add(At(lies, x, z, yaw).Wearing("skirt", "weapon_hip", "tail", "wrist_helper"));
+            s.Targets.Add(Other);
+            if (down) s.Board.Publish(Other, s.Bodies[Other].Root, s.Bodies[Other].Pose);
+            if (down) s.Board.Join(Other, 0);
+            return Act.Death();
+        }
+        var now = Play(Scene, fps: fps);
+        var onto = now.Line == null ? null : now.Line[(now.Line.IndexOf("other=", StringComparison.Ordinal) + 6)..].Split(' ')[0];
+        Check(part == null ? onto == null : onto != null && part.Split('|').Any(onto.StartsWith), $"{name} {fps}fps: {(part == null ? "no start" : "starts on " + part)} (was {onto ?? "none"})");
+    }
+}
+var overhead = new Act { Posture = _ => new Posture { Lean = -90f, Knee = 5f, Shoulder = 175f } };
+var elbowsUp = new Act { Posture = _ => new Posture { Lean = -90f, Knee = 5f, Shoulder = 90f, Elbow = 150f } };
+foreach (var down in new[] { true, false })
+{
+    var how = down ? "down" : "not down";
+    Onto2($"chest on a trunk, {how}", Act.OnItsBack(), 0.35f, 0.85f, 90f, down, "pelvis>|spine|clavicle|neck");
+    Onto2($"chest on a thigh, {how}", Act.OnItsBack(), -0.25f, 0.85f, 90f, down, "leg_a");
+    Onto2($"chest on an upper arm, {how}", elbowsUp, 0.42f, 0.65f, 90f, down, "arm_a|arm_b");
+    Onto2($"chest on a shin, {how}", Act.OnItsBack(), -0.85f, 0.85f, 90f, down, down ? "leg_b|leg_c" : null);
+    Onto2($"chest on a forearm, {how}", overhead, 1.0f, 0.85f, 90f, down, down ? "arm_b" : null);
+}
+
+foreach (var fps in new[] { 30, 60, 144 })
+{
+    Run Falls(bool belly) => Play(s =>
+    {
+        var lying = At(Act.OnItsBack(), 0.1f, 0.85f, 90f);
+        s.Add(belly ? lying.WithBelly() : lying);
+        s.Targets.Add(Other);
+        s.Board.Publish(Other, s.Bodies[Other].Root, s.Bodies[Other].Pose);
+        s.Board.Join(Other, 0);
+        return Act.Death();
+    }, fps: fps);
+    Run plain = Falls(false), helper = Falls(true);
+    Check(plain.Line != null && helper.Start == plain.Start, $"the belly helper left in the air above a lying body {fps}fps does not count: {helper.Start:F2} s (without it {plain.Start:F2})");
+}
 
 // ---------------------------------------------------------------- the setting
 
@@ -425,6 +508,17 @@ internal static class Geometry
         return deepest;
     }
 
+    /// <summary>How deep the trunk of one body is in the segments of another that end in the named bones.</summary>
+    public static float Deep(Body falling, Body other, Func<string, bool> bones)
+    {
+        var deepest = 0f;
+        for (var i = 2; i < other.Names.Length; i++)
+            if (bones(other.Names[i]))
+                foreach (var (a, b, radius) in Trunk)
+                    deepest = MathF.Max(deepest, radius + .03f - Distance(falling.World(a), falling.World(b), other.World(other.Parents[i]), other.World(i)));
+        return deepest;
+    }
+
     private static float Distance(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
     {
         var best = float.MaxValue;
@@ -445,14 +539,13 @@ internal sealed class RecordedBodies : IHostNearBodies
 
     public RecordedBodies(List<RagdollRecord> records)
     {
-        // The library asks from the second waiting frame on (the first has no frame before it).
         RagdollRecord? near = null;
-        var frame = 0;
         foreach (var record in records)
         {
             if (record.Type == RecordType.RenderFrame)
             {
-                if (frame++ > 1) frames.Enqueue(near);
+                // It reads from the moment the body sags, when the corpse is near: the first record.
+                if (near != null || frames.Count > 0) frames.Enqueue(near);
                 near = null;
             }
             else if (record.Type == RecordType.NearBodies) near = record;

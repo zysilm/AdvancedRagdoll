@@ -117,6 +117,81 @@ internal sealed class Body : IHostSkeleton
         Animate(0f);
     }
 
+    /// <summary>What hangs on a dressed character: bones in chains from a body bone, each `step` from the one before.</summary>
+    public static readonly Dictionary<string, (string Parent, Vector3 Step, int Bones)[]> Things = new()
+    {
+        ["skirt"] = new[]
+        {
+            ("spine_a", new Vector3(-.12f, -.10f, .16f), 3), ("spine_a", new Vector3(.12f, -.10f, .16f), 3), ("spine_a", new Vector3(0, -.10f, .16f), 3),
+            ("spine_a", new Vector3(-.12f, -.14f, -.08f), 3), ("spine_a", new Vector3(.12f, -.14f, -.08f), 3), ("spine_a", new Vector3(0, -.14f, -.10f), 3),
+        },
+        ["weapon_hip"] = new[] { ("pelvis", new Vector3(.05f, -.05f, .55f), 1), ("pelvis", new Vector3(-.05f, -.05f, .55f), 1) },
+        ["tail"] = new[] { ("pelvis", new Vector3(0, -.05f, -.18f), 4) },
+        ["grip"] = new[] { ("hand_l", new Vector3(0, -.1f, .55f), 1), ("hand_r", new Vector3(0, -.1f, .55f), 1) },
+        ["wrist_helper"] = new[] { ("arm_b_l", new Vector3(0, -.24f, 0), 1), ("arm_b_r", new Vector3(0, -.24f, 0), 1) },
+    };
+
+    /// <summary>The character with <see cref="Things"/> on it; their segments are longer than the spine's, as on the
+    /// game's skeletons.</summary>
+    public Body Wearing(params string[] things)
+    {
+        var dressed = new List<(string Name, short Parent, Vector3 Offset)>();
+        foreach (var thing in things)
+        {
+            var number = 0;
+            foreach (var (parent, step, bones) in Things[thing])
+            {
+                var on = (short)Index(parent);
+                for (var i = 0; i < bones; i++)
+                {
+                    dressed.Add(($"{thing}_{number++}", on, step));
+                    on = (short)(Names.Length + dressed.Count - 1);
+                }
+            }
+        }
+        return new Body(this, dressed);
+    }
+
+    private Body(Body plain, List<(string Name, short Parent, Vector3 Offset)> things)
+    {
+        Actor = plain.Actor;
+        Act = plain.Act;
+        Position = plain.Position;
+        Yaw = plain.Yaw;
+        Names = plain.Names.Concat(things.Select(t => t.Name)).ToArray();
+        Parents = plain.Parents.Concat(things.Select(t => t.Parent)).ToArray();
+        bind = plain.bind.Concat(things.Select(t => Local(t.Offset))).ToArray();
+        Pose = new BoneQs[bind.Length];
+        Animate(0f);
+    }
+
+    /// <summary>The character with the profile's belly helper between root and hips, which a ragdoll leaves in the air.</summary>
+    public Body WithBelly()
+    {
+        var body = new Body(this, new List<(string, short, Vector3)>());
+        var names = body.Names.ToList();
+        names.Insert(1, GoldenHumanoid.Profile.Landmarks.BellyFollow);
+        var parents = body.Parents.Select(p => (short)(p > 0 ? p + 1 : p)).ToList();
+        parents.Insert(1, 0);
+        parents[2] = 1;
+        var rest = body.bind.ToList();
+        rest.Insert(2, Local(Vector3.Zero));
+        return new Body(body, names.ToArray(), parents.ToArray(), rest.ToArray());
+    }
+
+    private Body(Body like, string[] names, short[] parents, BoneQs[] rest)
+    {
+        Actor = like.Actor;
+        Act = like.Act;
+        Position = like.Position;
+        Yaw = like.Yaw;
+        Names = names;
+        Parents = parents;
+        bind = rest;
+        Pose = new BoneQs[rest.Length];
+        Animate(0f);
+    }
+
     /// <summary>A small creature lying on the floor: one segment.</summary>
     public Body(nint actor, Vector3 position, float length)
     {
@@ -171,6 +246,8 @@ internal sealed class Body : IHostSkeleton
         if (!kneeling && Time >= Act.KneelsFrom) { kneeling = true; kneesAt = knees; }
         var shift = new Vector3(0, -lowest - Act.Sink(Time), kneeling ? kneesAt.Z - knees.Z : 0f);
         for (var i = 1; i < Pose.Length; i++) Pose[i].Translation += new Vector4(shift, 0f);
+        var belly = Index(GoldenHumanoid.Profile.Landmarks.BellyFollow);
+        if (belly > 0) Pose[belly].Translation.Y = 0.8f;
     }
 
     public nint Actor { get; }
