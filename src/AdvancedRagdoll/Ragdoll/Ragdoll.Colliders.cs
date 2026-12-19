@@ -693,11 +693,8 @@ public unsafe partial class Ragdoll
                 var modelSegLen = Vector3.Distance(parentModelPos, childModelPos);
                 if (modelSegLen < NpcMinSegmentLength) continue; // skip tiny segments (face, fingers)
 
-                var baseRadius = autoSize
-                    ? EstimateNpcCollisionRadius(i, parentIdx, modelSegLen, profileRadii, autoContext)
-                    : capsuleRadius;
-                var baseHalfLen = autoSize ? MathF.Max(0.01f, (modelSegLen * 0.5f) - baseRadius) : modelSegLen * 0.45f * scale;
-                var centerFactor = autoSize ? 0.5f : baseHalfLen / modelSegLen;
+                var (baseRadius, baseHalfLen, centerFactor) =
+                    SegmentShape(i, parentIdx, modelSegLen, autoSize, scale, capsuleRadius, profileRadii, autoContext);
                 var segDir = segment / segLen;
                 var boneName = ns.BoneName(i) ?? $"bone_{i}";
                 var role = InferAnatomicalRole(ctx.Profile, boneName, null, false).ToString();
@@ -839,6 +836,61 @@ public unsafe partial class Ragdoll
                 return true;
             }
             return false;
+        }
+
+        /// <summary>One segment's capsule: radius, half length of its straight part and where on the segment its middle
+        /// lies (unscaled).</summary>
+        private static (float Radius, float HalfLength, float Center) SegmentShape(int bone, int parent, float modelSegLen,
+            bool autoSize, float scale, float capsuleRadius, Dictionary<int, float>? profileRadii, NpcAutoCollisionContext autoContext)
+        {
+            var baseRadius = autoSize
+                ? EstimateNpcCollisionRadius(bone, parent, modelSegLen, profileRadii, autoContext)
+                : capsuleRadius;
+            var baseHalfLen = autoSize ? MathF.Max(0.01f, (modelSegLen * 0.5f) - baseRadius) : modelSegLen * 0.45f * scale;
+            var centerFactor = autoSize ? 0.5f : baseHalfLen / modelSegLen;
+            return (baseRadius, baseHalfLen, centerFactor);
+        }
+
+        /// <summary>
+        /// The capsules <see cref="BuildBoneCollision"/> would give this character, without a simulation: the same
+        /// segments, sizes and limit, so a body whose death animation still plays is tested against what it will
+        /// collide with once physics starts (Ragdoll.NearBodies.cs). One is left out: the segment from the skeleton's
+        /// root marker on the floor to the hips, which runs through empty air and would start a fall onto nothing.
+        /// </summary>
+        internal void DescribeVolume(IHostSkeleton ns, BodyVolumeTemplate template)
+        {
+            var autoSize = settings.RagdollNpcCollisionAutoSize;
+            var scale = settings.RagdollNpcCollisionScale;
+            var capsuleRadius = autoSize ? NpcDefaultBoneRadius : NpcDefaultBoneRadius * scale;
+            var profileRadii = autoSize ? BuildHumanoidCollisionRadiusMap(ns) : null;
+            var autoContext = autoSize ? BuildNpcAutoCollisionContext(ns) : default;
+            var segments = new List<(float Length, int Bone, int Parent)>();
+            var boneCount = Math.Min(ns.BoneCount, ns.ParentCount);
+            var pose = ns.ModelPose;
+            for (var i = 1; i < boneCount; i++)
+            {
+                var parent = ns.Parent(i);
+                if (parent < 0 || parent >= ns.BoneCount) continue;
+                var from = pose[parent].Translation;
+                var to = pose[i].Translation;
+                var length = Vector3.Distance(new Vector3(from.X, from.Y, from.Z), new Vector3(to.X, to.Y, to.Z));
+                var fromMarker = ns.Parent(parent) < 0 && new Vector3(from.X, from.Y, from.Z).Length() < 0.01f;
+                if (length >= NpcMinSegmentLength && !fromMarker) segments.Add((length, i, parent));
+            }
+            segments.Sort((a, b) => a.Length != b.Length ? b.Length.CompareTo(a.Length) : a.Bone.CompareTo(b.Bone));
+            template.Draw = ns.DrawIdentity;
+            template.BoneCount = ns.BoneCount;
+            template.Count = Math.Min(segments.Count, NpcMaxCollisionSegments);
+            template.Segments = new (int, int, float, float, float)[template.Count];
+            template.Names = new string?[template.Count];
+            for (var k = 0; k < template.Count; k++)
+            {
+                var (length, bone, parent) = segments[k];
+                var (radius, halfLength, center) =
+                    SegmentShape(bone, parent, length, autoSize, scale, capsuleRadius, profileRadii, autoContext);
+                template.Segments[k] = (bone, parent, halfLength, radius, center);
+                template.Names[k] = bone < ns.BoneNameCount ? ns.BoneName(bone) : null;
+            }
         }
 
         // Which of another character's bones it attacks with, and which its light collision body follows:

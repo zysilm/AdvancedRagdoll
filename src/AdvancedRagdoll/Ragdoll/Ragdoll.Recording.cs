@@ -115,12 +115,15 @@ public unsafe partial class Ragdoll
             nameof(HostSettings.RagdollSquashIntensity),
             nameof(HostSettings.RagdollSquashStretch),
             nameof(HostSettings.RagdollTriggerMode),
+            nameof(HostSettings.GroundContactMode),
             nameof(HostSettings.RagdollVerboseLog),
             nameof(HostSettings.RagdollWaterBuoyancy),
             nameof(HostSettings.RagdollWaterLiquid),
             nameof(HostSettings.WeaponBodyMeshContacts),
             nameof(HostSettings.WeaponDropMeshCollision),
         };
+
+        private static readonly int GroundContactIndex = Array.IndexOf(ConfigNames, nameof(HostSettings.GroundContactMode));
 
         private static readonly PropertyInfo?[] ConfigProperties = Array.ConvertAll(ConfigNames,
             name => typeof(HostSettings).GetProperty(name, BindingFlags.Public | BindingFlags.Instance));
@@ -289,11 +292,14 @@ public unsafe partial class Ragdoll
                 try { watch?.Changed(ctx.Settings); }
                 catch { configWatches[i] = null; /* unreadable: the snapshot says so; nothing to watch */ }
             }
+            // Newer than the recordings: left out while it is the default, which is what its absence means.
+            var left = values[GroundContactIndex] is 0 ? GroundContactIndex : -1;
             using (w.Begin(RecordType.ConfigSnapshot))
             {
-                w.List(ConfigNames.Length * 2);
+                w.List((ConfigNames.Length - (left < 0 ? 0 : 1)) * 2);
                 for (var i = 0; i < ConfigNames.Length; i++)
                 {
+                    if (i == left) continue;
                     w.Str(ConfigNames[i]);
                     Any(w, values[i]);
                 }
@@ -686,6 +692,37 @@ public unsafe partial class Ragdoll
                 w.F32(middleHeight ?? 0f);
                 w.Bool(moved.HasValue);
                 w.F32(moved ?? 0f);
+            }
+        }
+
+        /// <summary>What the body handoff was given this frame (<see cref="RecordType.NearBodies"/>).</summary>
+        internal void NearBodies(List<NearBody> bodies, int count)
+        {
+            var w = Writer;
+            if (w == null) return;
+            using (w.Begin(RecordType.NearBodies))
+            {
+                w.I32(count);
+                for (var i = 0; i < count; i++)
+                {
+                    var body = bodies[i];
+                    var bones = new int[body.Count];
+                    var ends = new Vector3[body.Count * 2];
+                    var radii = new float[body.Count];
+                    for (var k = 0; k < body.Count; k++)
+                    {
+                        ref var capsule = ref body.Capsules[k];
+                        bones[k] = capsule.Bone;
+                        ends[2 * k] = capsule.A;
+                        ends[2 * k + 1] = capsule.B;
+                        radii[k] = capsule.Radius;
+                    }
+                    w.U64((ulong)body.Actor);
+                    w.Bool(body.Ragdoll);
+                    w.Ints(bones);
+                    w.V3s(ends);
+                    w.Floats(radii);
+                }
             }
         }
 

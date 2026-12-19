@@ -50,6 +50,9 @@ internal sealed class HostSettings
     public float RagdollSquashIntensity { get; set; }
     public bool RagdollSquashStretch { get; set; }
     public int RagdollTriggerMode { get; set; }
+    /// <summary>A <see cref="AdvancedRagdoll.GroundContactMode"/>. Not in the recording's snapshot when it is the default
+    /// (Standard), so a recording made before it existed holds the same and reads as Standard.</summary>
+    public int GroundContactMode { get; set; }
     public bool RagdollVerboseLog { get; set; }
     public bool RagdollWaterBuoyancy { get; set; }
     public int RagdollWaterLiquid { get; set; }

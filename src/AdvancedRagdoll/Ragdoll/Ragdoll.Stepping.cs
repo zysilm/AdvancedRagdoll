@@ -513,11 +513,17 @@ public unsafe partial class Ragdoll
                 // Mesh pieces follow the pose the character is drawn in: the one its own ragdoll published when a
                 // ragdoll drives it (the game's skeleton holds the animation until that ragdoll writes), otherwise
                 // the skeleton (docs/MESH_COLLIDERS.md §3.3).
+                // Capsules do so only for a character a body handoff concerns (Ragdoll.BodyHandoff.cs): its animation
+                // is frozen in the middle of the fall, so the skeleton's pose is not where it lies.
                 BoardPose? board = null;
                 if (npcState.MeshPieces)
                 {
                     board = ReadBoardPose(npcState.NpcAddress);
                     npcState.RagdollDriven = board != null;
+                }
+                else if (host.PoseBoard is { } poseBoard && poseBoard.CollidersFollow(npcState.NpcAddress))
+                {
+                    board = ReadBoardPose(npcState.NpcAddress);
                 }
                 var pieceRoot = board?.Root ?? npcRoot;
                 ReadOnlySpan<BoneQs> piecePose = board != null ? board.Pose.AsSpan(0, board.Count) : ns.ModelPose;
@@ -539,17 +545,18 @@ public unsafe partial class Ragdoll
                     else
                     {
                         if (bs.ParentBoneIndex < 0 || bs.ParentBoneIndex >= ns.BoneCount) continue;
+                        if (bs.ParentBoneIndex >= piecePose.Length || bs.BoneIndex >= piecePose.Length) continue;
 
-                        // Read parent→child segment from current animation pose
-                        ref var parentMt = ref ns.ModelPose[bs.ParentBoneIndex];
+                        // Read parent→child segment from current animation pose (or the published one, above)
+                        ref readonly var parentMt = ref piecePose[bs.ParentBoneIndex];
                         var parentWorldPos = NpcModelToWorld(
                             new Vector3(parentMt.Translation.X, parentMt.Translation.Y, parentMt.Translation.Z),
-                            npcSkelPos, npcSkelRot, npcVisualScale);
+                            pieceRoot.Position, pieceRoot.Rotation, npcVisualScale);
 
-                        ref var childMt = ref ns.ModelPose[bs.BoneIndex];
+                        ref readonly var childMt = ref piecePose[bs.BoneIndex];
                         var childWorldPos = NpcModelToWorld(
                             new Vector3(childMt.Translation.X, childMt.Translation.Y, childMt.Translation.Z),
-                            npcSkelPos, npcSkelRot, npcVisualScale);
+                            pieceRoot.Position, pieceRoot.Rotation, npcVisualScale);
 
                         var segment = childWorldPos - parentWorldPos;
                         var segLen = segment.Length();

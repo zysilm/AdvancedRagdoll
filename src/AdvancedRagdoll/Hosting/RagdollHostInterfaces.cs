@@ -368,6 +368,9 @@ internal sealed class RagdollHostServices
     /// <summary>The board the host's ragdolls publish their poses on (docs/MESH_COLLIDERS.md §3.3), shared by all its
     /// controllers; none by default (colliders then read the game's skeletons only).</summary>
     internal IHostPoseBoard? PoseBoard { get; init; }
+    /// <summary>The characters near a waiting ragdoll, when the host answers that itself (a replay, from its recording);
+    /// by default the ragdoll finds them through the pose board and the collider services.</summary>
+    internal IHostNearBodies? NearBodies { get; init; }
     /// <summary>How the host was built (written into recordings), and the follow handling that differs with it.
     /// The library is compiled once; until stage A4 these were the plugin's conditional compilation.</summary>
     public RagdollBuildInfo Build { get; init; }

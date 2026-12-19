@@ -375,6 +375,7 @@ public unsafe partial class Ragdoll
                 BuildCharacterCollision(npcAddr, $"NPC '{npc.Name}'", scale, capsuleRadius);
             }
         }
+        BuildBodyHandoffCollider();
 
         var totalNpcStatics = 0;
         var activeNpcStatics = 0;

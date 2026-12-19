@@ -216,6 +216,12 @@ internal enum RecordType : ushort
     /// <summary>Unused (the decision is a Decision record with site "ShouldStartPhysics").</summary>
     TriggerDecision = 32,
 
+    /// <summary>count:i32, then per character: actor:u64, ragdoll:bool (moved by its own ragdoll), bones:I32Array,
+    /// ends:Vector3Array (2 per capsule), radii:F32Array. The volumes of the characters near the waiting target this
+    /// frame, which the body handoff decides on (Ragdoll.BodyHandoff.cs). Written only in frames with a character near:
+    /// an older recording, or one of a character dying alone, has none, and a replay then sees nobody.</summary>
+    NearBodies = 33,
+
     // ---- InitializePhysics ----
 
     /// <summary>handoffValid:bool, handoffDt:f32, handoffPosition:Vector3, handoffRotation:Quaternion,

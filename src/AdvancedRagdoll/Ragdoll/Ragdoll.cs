@@ -327,6 +327,11 @@ public unsafe partial class Ragdoll : IDisposable
         ctx.Recorder = recorder = new Recorder(ctx);
         rigBuilder = new RigBuilder(ctx, meshVolumes, structuralFit, joints, softTissue);
         stepper = new Stepper(ctx);
+        bodyHandoff = new BodyHandoff(ctx);
+        // Without a board that lists its ragdolls (or a recording) there is nobody to look for.
+        if (host.NearBodies is { } recordedBodies) nearBodies = recordedBodies;
+        else if (host.PoseBoard is { } poseBoard)
+            nearBodies = liveNearBodies = new NearBodySource(ctx, colliders, poseBoard, characterColliders);
         settingsSource.Refresh(settings);
         collapseProfileBook = collapseProfiles;
     }

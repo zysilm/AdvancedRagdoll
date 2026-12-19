@@ -77,6 +77,9 @@ public unsafe partial class Ragdoll
         terrainRejected = terrainFallbacks = terrainWeakNormals = 0;
         minimumClearance = float.PositiveInfinity;
         closestBone = null;
+        bodyHandoff.Reset();
+        liveNearBodies?.Reset();
+        bodyHandoffOnto = nint.Zero;
         triggerPoseKnown = false;
         triggerMotionBoneCount = -1;
         triggerStagger = MathF.Max(0f, stagger);
@@ -101,6 +104,8 @@ public unsafe partial class Ragdoll
         // Captured once here rather than re-read per frame, because it decides how the rig is BUILT
         // — soft tissue coverage and solver budget — and those are settled at InitializePhysics.
         targetIsLocalPlayer = actors.GetObjectIndex(characterAddress) == 0;
+        // Ragdolls that wait for their start see this character from now on (Ragdoll.NearBodies.cs).
+        host.PoseBoard?.Join(characterAddress, targetEntityId);
 
         // Fit the collision hulls now, on a worker, so they are ready when physics starts.
         structuralFit.Prewarm();
@@ -212,6 +217,7 @@ public unsafe partial class Ragdoll
                 ReadTriggerInputs(dt, out animation, out middleHeight, out moved);
                 if (rec != null) RecTriggerInputs(animation, middleHeight, moved);
                 if (ApproachingTerrain(dt)) return true;
+                if (ApproachingBody(dt)) return true;
             }
             if (!trigger.Update(dt, elapsed, animation, middleHeight, moved))
                 return false;

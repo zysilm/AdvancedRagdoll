@@ -23,6 +23,8 @@ public unsafe partial class Ragdoll
     // not just under the feet. Preserve the previous pose for the velocity handoff.
     private bool ApproachingTerrain(float dt)
     {
+        var mode = GroundContact.ClampMode(settings.GroundContactMode);
+        if (mode == GroundContactMode.Disabled) return false;
         if (!handoffSampleValid || handoffPrevPos == null || dt < .001f || dt > .1f) return false;
         var skel = skeletons.TryGetSkeleton(targetCharacterAddress);
         if (skel == null || !skel.HasRoot || skel.BoneCount != handoffPrevCount)
@@ -112,9 +114,16 @@ public unsafe partial class Ragdoll
             var uphill = ahead - floor >= .05f && future.Y <= ahead && future.Y - ahead < gap;
             var head = name == skeletonProfile.Landmarks.Head;
             var chest = name == skeletonProfile.Landmarks.Chest;
-            var crossing = head || chest
-                ? gap < -.02f || (gap <= (head ? .04f : .02f) && velocity.Y < -.05f && future.Y < ahead - .025f)
-                : gap < -.035f;
+            // Relaxed: only what has clearly sunk in, not what is about to touch or grazes. The death animations lay
+            // the body on flat ground by themselves, a few centimetres deep.
+            var crossing = mode switch
+            {
+                GroundContactMode.SlopesOnly => false,
+                GroundContactMode.Relaxed => (head || chest) && gap < -.05f,
+                _ => head || chest
+                    ? gap < -.02f || (gap <= (head ? .04f : .02f) && velocity.Y < -.05f && future.Y < ahead - .025f)
+                    : gap < -.035f,
+            };
             if (!uphill && !crossing) continue;
             terrainLift = MathF.Max(terrainLift, Math.Clamp(-gap, 0f, .025f));
             if (gap >= worst) continue;
@@ -124,7 +133,7 @@ public unsafe partial class Ragdoll
         }
         if (contact == null) return false;
         log.Info($"Ragdoll: terrain handoff actor=0x{targetCharacterAddress:X} bone={contact} gap={worst:F3}m " +
-                 $"rise={rise:F3}m start={elapsed:F3}s correction={terrainLift:F3}m {TerrainStats()}");
+                 $"rise={rise:F3}m start={elapsed:F3}s correction={terrainLift:F3}m mode={mode} {TerrainStats()}");
         return true;
     }
 }
