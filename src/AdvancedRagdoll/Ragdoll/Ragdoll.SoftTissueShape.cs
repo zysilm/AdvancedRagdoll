@@ -165,6 +165,8 @@ public unsafe partial class Ragdoll
         {
             public BodyHandle Trunk;
             public Vector3 Pivot, Front, Forward;   // trunk body space: the bone, the hull's front ahead of it, the way there
+            public Vector3 Lateral, Center;         // trunk body space: across the body; the pivot moved to the midline
+            public Vector3[] Hull = Array.Empty<Vector3>(); // trunk body space: the hull's corners in front on this side
             public float Give;                      // how far the skin reaches past Front
             public int[] Bones = Array.Empty<int>(); // the pivot bone first, then everything under it
             public float Target, Press;             // 0 free .. 1 pressed flat
@@ -198,8 +200,22 @@ public unsafe partial class Ragdoll
                 {
                     Trunk = joint.Parent, Pivot = joint.ParentAnchor, Forward = forward, Give = give,
                     Front = joint.ParentAnchor + forward * (front - Vector3.Dot(joint.ParentAnchor, forward)),
+                    Lateral = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, forward)),
                     Bones = bones.ToArray(),
                 });
+            }
+            // The midline lies between the pads of one trunk; a single pad keeps its own place.
+            foreach (var pad in pads)
+            {
+                float sum = 0f;
+                var count = 0;
+                foreach (var other in pads)
+                    if (other.Trunk.Value == pad.Trunk.Value) { sum += Vector3.Dot(other.Pivot, pad.Lateral); count++; }
+                pad.Center = pad.Pivot + pad.Lateral * (sum / count - Vector3.Dot(pad.Pivot, pad.Lateral));
+                var side = pad.Pivot - pad.Center;
+                var trunk = ctx.Bodies.Find(b => b.BodyHandle.Value == pad.Trunk.Value);
+                pad.Hull = Array.FindAll(trunk.HullCorners!, corner =>
+                    Vector3.Dot(corner - pad.Center, pad.Forward) > 0f && Vector3.Dot(corner - pad.Center, side) >= 0f);
             }
         }
 
@@ -221,9 +237,11 @@ public unsafe partial class Ragdoll
             if (pressed.Count == 0) return;
             var pose = skel.ModelPose;
             foreach (var (index, (before, after)) in pressed)
-                if (index < skel.BoneCount && pose[index].Translation == after.Translation && pose[index].Scale == after.Scale)
+                if (index < skel.BoneCount && pose[index].Translation == after.Translation && pose[index].Scale == after.Scale &&
+                    pose[index].Rotation == after.Rotation)
                 {
                     pose[index].Translation = before.Translation;
+                    pose[index].Rotation = before.Rotation;
                     pose[index].Scale = before.Scale;
                 }
             pressed.Clear();
@@ -246,17 +264,22 @@ public unsafe partial class Ragdoll
 
                 var normal = Vector3.Normalize(Vector3.Transform(pad.Normal, ctx.RootRotationInverse));
                 var pivot = Position(pose[pad.Bones[0]]);
+                var turn = trunk.Pose.Orientation;
+                Vector3 ToModel(Vector3 fromPivot) => pivot + ctx.WorldToModel(ctx.RootPosition + Vector3.Transform(fromPivot, turn));
+                var frame = SoftFlattening.Frame.Make(normal,
+                    Vector3.Transform(Vector3.Transform(pad.Lateral, turn), ctx.RootRotationInverse),
+                    ToModel(pad.Center - pad.Pivot), ToModel(pad.Front - pad.Pivot));
                 foreach (var index in pad.Bones)
                 {
                     ref var bone = ref pose[index];
                     var before = bone;
                     // Every bone of the pad takes the same flattening about the same point, so skin shared between them is
                     // not flattened twice.
-                    var position = pivot + SoftFlattening.Offset(Position(bone) - pivot, normal, pad.Press);
+                    var (position, rotation, scale) = SoftFlattening.Place(Position(bone), bone.Rotation, frame, pad.Press);
                     bone.Translation.X = position.X;
                     bone.Translation.Y = position.Y;
                     bone.Translation.Z = position.Z;
-                    var scale = SoftFlattening.Scale(bone.Rotation, normal, pad.Press);
+                    bone.Rotation = rotation;
                     bone.Scale.X *= scale.X;
                     bone.Scale.Y *= scale.Y;
                     bone.Scale.Z *= scale.Z;
@@ -277,7 +300,7 @@ public unsafe partial class Ragdoll
             var front = trunk.Position + Vector3.Transform(pad.Front, trunk.Orientation);
             const float above = 0.1f;
             var hit = new CorpseTraversal.StaticGroundHit { T = float.MaxValue };
-            var reach = above + pivot.Y - front.Y + 2f * pad.Give + 0.05f;
+            var reach = above + pivot.Y - front.Y + 2f * pad.Give + 0.1f;
             simulation.RayCast(pivot + Vector3.UnitY * above, -Vector3.UnitY, reach, ref hit);
             if (hit.T == float.MaxValue) return 0f;
             var normal = hit.Normal.LengthSquared() > 0.5f ? Vector3.Normalize(hit.Normal) : Vector3.UnitY;
@@ -285,7 +308,11 @@ public unsafe partial class Ragdoll
             var facing = -Vector3.Dot(forward, normal);
             if (facing <= SoftFlattening.MinimumFacing) return 0f;
             pad.Normal = normal;
-            var clearance = Vector3.Dot(front - (pivot + Vector3.UnitY * (above - hit.T)), normal);
+            // The lowest of the hull on this side: rolled half over, the body lies on one side's tissue only.
+            var ground = pivot + Vector3.UnitY * (above - hit.T) - trunk.Position;
+            var clearance = float.MaxValue;
+            foreach (var corner in pad.Hull)
+                clearance = MathF.Min(clearance, Vector3.Dot(Vector3.Transform(corner, trunk.Orientation) - ground, normal));
             return SoftFlattening.Press(clearance, pad.Give, facing);
         }
     }

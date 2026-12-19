@@ -120,10 +120,10 @@ internal static class StructuralMeshFitter
         // those drop the 3% of the surface furthest from the bone, which on a pelvis is the curve
         // of the buttocks, the very part a lying body rests on. The hull rejects strays itself,
         // facet by facet.
-        public readonly List<(Vector3 Local, float Weight)> Surface;
+        public readonly List<(Vector3 Local, float Weight, Vector3 Press)> Surface;
 
         public CrossSection(float centerX, float centerZ, float radiusX, float radiusZ, float low, float high,
-            float cxx, float czz, float cxz, int inlierCount, List<(Vector3 Local, float Weight)> surface)
+            float cxx, float czz, float cxz, int inlierCount, List<(Vector3 Local, float Weight, Vector3 Press)> surface)
         {
             CenterX = centerX; CenterZ = centerZ; RadiusX = radiusX; RadiusZ = radiusZ;
             LongitudinalLow = low; LongitudinalHigh = high; Cxx = cxx; Czz = czz; Cxz = cxz;
@@ -359,7 +359,7 @@ internal static class StructuralMeshFitter
     /// outline, measured facet by facet, and spans its whole length at that outline: the thickest
     /// part of a body is therefore a flat area, and the thinner slices beside it taper away from it.
     /// </summary>
-    private static Vector3[]? BuildHull(List<(Vector3 Local, float Weight)> inliers, float low, float high,
+    private static Vector3[]? BuildHull(List<(Vector3 Local, float Weight, Vector3 Press)> inliers, float low, float high,
         int slices, float inset, float minimumFacetWidth, int minimumSliceSamples)
     {
         var length = high - low;
@@ -375,7 +375,7 @@ internal static class StructuralMeshFitter
 
         var points = new List<Vector3>(slices * HullDirections * 2);
         var sliceLength = length / slices;
-        var sliceSamples = new List<(Vector3 Local, float Weight)>(inliers.Count);
+        var sliceSamples = new List<(Vector3 Local, float Weight, Vector3 Press)>(inliers.Count);
         var projections = new List<Weighted>(inliers.Count);
         var supports = new float[HullDirections];
         for (var slice = 0; slice < slices; slice++)
@@ -392,8 +392,18 @@ internal static class StructuralMeshFitter
             for (var d = 0; d < HullDirections; d++)
             {
                 projections.Clear();
-                foreach (var (local, weight) in source)
-                    projections.Add(new Weighted(local.X * directions[d].X + local.Z * directions[d].Y, weight));
+                foreach (var (local, weight, press) in source)
+                {
+                    var reach = local.X * directions[d].X + local.Z * directions[d].Y;
+                    // The body lies on its soft tissue pressed flat, and the trunk comes down on it as far as that
+                    // gives: each side by what is pressed when that side is down.
+                    if (press != default)
+                    {
+                        var give = press.X * directions[d].X + press.Z * directions[d].Y;
+                        reach += give * SoftFlattening.Facing(-give / press.Length());
+                    }
+                    projections.Add(new Weighted(reach, weight));
+                }
                 supports[d] = WeightedPercentile(projections, HullSupportPercentile) - inset;
             }
 
@@ -512,17 +522,15 @@ internal static class StructuralMeshFitter
         }
 
         var inliers = new List<(Vector3 Local, float Weight)>(locals.Count);
-        var surface = new List<(Vector3 Local, float Weight)>(locals.Count);
+        var surface = new List<(Vector3 Local, float Weight, Vector3 Press)>(locals.Count);
         var signedX = new List<Weighted>(locals.Count);
         var signedZ = new List<Weighted>(locals.Count);
         var longitudinal = new List<Weighted>(locals.Count);
         foreach (var (local, weight, press) in locals)
         {
             var distance = MathF.Sqrt(local.X * local.X + local.Z * local.Z);
-            // The hull is the body as it lies on its soft tissue: that surface goes in pressed flat, and the trunk
-            // comes down on it as far as the soft tissue gives.
             if (distance <= envelope * 1.5f)
-                surface.Add((press == default ? local : local + Vector3.Transform(press, inverseSectionRotation), weight));
+                surface.Add((local, weight, press == default ? default : Vector3.Transform(press, inverseSectionRotation)));
             if (distance > envelope)
                 continue;
             inliers.Add((local, weight));

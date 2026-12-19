@@ -37,7 +37,11 @@ foreach (var (name, pitch) in new[] { ("face down", Down), ("on the back", -Down
     var scale = body.Scale;
     if (pitch > 0f)
     {
-        Check(scale.Z is > 0.65f and < 0.9f && scale.X is > 1.02f and < 1.2f, $"{name}: flat along the ground's normal, wider across ({scale})");
+        Check(scale.Z is > 0.65f and < 0.9f && scale.X > scale.Y && scale.X is > 1.15f and < 1.35f,
+            $"{name}: flat along the ground's normal, wider across ({scale})");
+        Check(MathF.Abs(scale.X * scale.Y * scale.Z - 1f) < 0.03f, $"{name}: keeps its volume ({scale.X * scale.Y * scale.Z:F3})");
+        Check(body.Apart > 0.145f, $"{name}: the two sides part ({body.Apart * 100f:F1} cm, 14 at rest)");
+        Check(body.Angle < 7f, $"{name}: lies level ({body.Angle:F1} deg)");
         var before = scale.Z;
         body.Run(60);
         Check(MathF.Abs(body.Scale.Z - before) < 0.01f, $"{name}: the flattening holds still and does not add up ({before:F3} -> {body.Scale.Z:F3})");
@@ -48,7 +52,7 @@ foreach (var (name, pitch) in new[] { ("face down", Down), ("on the back", -Down
         body.Run(200);
         Check(body.Scale.Z < 0.9f, $"{name}: flat again when it is back down ({body.Scale.Z:F3})");
         body.Ragdoll.Deactivate();
-        Check(body.Scale == Vector3.One, $"{name}: the skeleton is handed back without it ({body.Scale})");
+        Check(body.Scale == Vector3.One && MathF.Abs(body.Apart - 0.14f) < 0.001f, $"{name}: the skeleton is handed back without it ({body.Scale}, {body.Apart * 100f:F1} cm)");
     }
     else
         Check(scale == Vector3.One, $"{name}: not flattened ({scale})");
@@ -112,6 +116,16 @@ internal sealed class SoftBody : IDisposable, IHostSkeletonSource
             var pose = skeleton.Inner.Pose;
             var q = Quaternion.Normalize(Quaternion.Inverse(pose[trunk].Rotation) * pose[tissue].Rotation);
             return 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * 180f / MathF.PI;
+        }
+    }
+
+    /// <summary>Distance between the two soft bodies' bones.</summary>
+    public float Apart
+    {
+        get
+        {
+            var d = skeleton.Inner.Pose[tissue].Translation - skeleton.Inner.Pose[tissue + 1].Translation;
+            return new Vector3(d.X, d.Y, d.Z).Length();
         }
     }
 
