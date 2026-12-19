@@ -23,7 +23,17 @@ internal static class StructuralMeshFitter
     /// <summary>A surface point in the reference pose (model space, unscaled).</summary>
     /// <param name="Influence">Skin weight of the fitted bone at this point, 0..1.</param>
     /// <param name="Area">Surface area the point stands for, so dense mesh regions do not outvote sparse ones.</param>
-    public readonly record struct Sample(Vector3 Position, float Influence, float Area);
+    /// <param name="Press">How far the point moves when the soft tissue under it is pressed flat (<see cref="PressOf"/>);
+    /// zero for a point that carries none.</param>
+    public readonly record struct Sample(Vector3 Position, float Influence, float Area, Vector3 Press = default);
+
+    /// <summary>Share of its depth soft tissue gives when the body lies on it.</summary>
+    internal const float SoftPress = 0.3f;
+
+    /// <summary>The way a surface point moves when soft tissue hanging forward from <paramref name="pivot"/> is pressed
+    /// flat. <paramref name="softWeight"/> is the point's skin weight on that tissue.</summary>
+    public static Vector3 PressOf(Vector3 position, Vector3 pivot, Vector3 forward, float softWeight)
+        => forward * (-SoftPress * softWeight * MathF.Max(0f, Vector3.Dot(position - pivot, forward)));
 
     /// <summary>What a fitted segment is, for its plausibility limits. Set by the skeleton profile from its bone classes.</summary>
     public enum SegmentKind { Other, Foot, Hand, UpperKnee, Thigh }
@@ -50,6 +60,32 @@ internal static class StructuralMeshFitter
         /// unscaled), or null when the envelope itself is the collision shape.
         /// </summary>
         public Vector3[]? HullPoints;
+        /// <summary>How far the soft tissue in front of this segment reaches past its hull, along the body's forward
+        /// axis (unscaled; <see cref="MeasureSoftGive"/>). Zero when it carries none.</summary>
+        public float SoftGive;
+    }
+
+    /// <summary>Sets <see cref="Fit.SoftGive"/> from the surface skinned to the soft tissue that hangs from the segment.</summary>
+    public static void MeasureSoftGive(Fit fit, Matrix4x4 boneModel, IReadOnlyList<Sample> softSurface, Vector3 forward)
+    {
+        if (fit.HullPoints == null || softSurface.Count < MinimumSliceSamples ||
+            !Matrix4x4.Decompose(boneModel, out _, out var boneRotation, out _))
+            return;
+        var section = Quaternion.Normalize(
+            SectionRotation(Vector3.Transform(fit.AxisBoneLocal, boneRotation), boneRotation) *
+            Quaternion.CreateFromAxisAngle(Vector3.UnitY, fit.RollRadians));
+        var front = float.MinValue;
+        foreach (var point in fit.HullPoints)
+            front = MathF.Max(front, Vector3.Dot(Vector3.Transform(point, section), forward));
+        var reach = new List<Weighted>(softSurface.Count);
+        foreach (var sample in softSurface)
+            if (sample.Area > 0f)
+                reach.Add(new Weighted(Vector3.Dot(sample.Position - boneModel.Translation, forward), sample.Influence * sample.Area));
+        if (reach.Count < MinimumSliceSamples)
+            return;
+        var give = WeightedPercentile(reach, HullSupportPercentile) - front;
+        if (float.IsFinite(give))
+            fit.SoftGive = Math.Clamp(give, 0f, MaximumSoftGive);
     }
 
     // Directions around the segment the hull is measured in. A multiple of four, so the front, back
@@ -66,6 +102,8 @@ internal static class StructuralMeshFitter
     // Flesh gives under the body's weight; a rigid hull cannot, so it is drawn in by this share of
     // the body's height (about 1 cm) and the skin settles into the ground instead of on top of it.
     private const float SoftTissueInsetPerHeight = 0.006f;
+    // More than this in front of the hull is not soft tissue but a stray or loose surface.
+    private const float MaximumSoftGive = 0.08f;
     private const float SliceOverlap = 0.25f;
     private const int MinimumSliceSamples = 12;
     private const int MaximumSamplesPerFit = 4000;
@@ -181,7 +219,7 @@ internal static class StructuralMeshFitter
 
         // Longitudinal filtering does not depend on the roll, so it happens once up front; the
         // cross-section itself may be measured more than once as the roll candidate changes.
-        var deltas = new List<(Vector3 Delta, float Weight)>(samples.Count);
+        var deltas = new List<(Vector3 Delta, float Weight, Vector3 Press)>(samples.Count);
         var longitudinalMin = float.MaxValue;
         var longitudinalMax = float.MinValue;
         for (var index = 0; index < samples.Count; index += stride)
@@ -201,7 +239,7 @@ internal static class StructuralMeshFitter
                 longitudinalMin = MathF.Min(longitudinalMin, t);
                 longitudinalMax = MathF.Max(longitudinalMax, t);
             }
-            deltas.Add((delta, sample.Influence * sample.Area));
+            deltas.Add((delta, sample.Influence * sample.Area, sample.Press));
         }
 
         if (deltas.Count < target.MinimumSamples)
@@ -448,7 +486,7 @@ internal static class StructuralMeshFitter
     /// Measures a cross-section (centre, radii, longitudinal extent and the 2D covariance of the
     /// inlier samples) in the frame <paramref name="sectionRotation"/> defines.
     /// </summary>
-    private static bool TryMeasureCrossSection(List<(Vector3 Delta, float Weight)> deltas, Quaternion sectionRotation,
+    private static bool TryMeasureCrossSection(List<(Vector3 Delta, float Weight, Vector3 Press)> deltas, Quaternion sectionRotation,
         Target target, out CrossSection measurement, out string? rejectionReason)
     {
         measurement = default;
@@ -458,12 +496,12 @@ internal static class StructuralMeshFitter
         // First discard isolated seam or corrupt vertices with a broad radial envelope around the
         // bone, then find the cross-section's centre. The collider may sit off the skeleton axis;
         // joint anchors stay at the bone pivots.
-        var locals = new List<(Vector3 Local, float Weight)>(deltas.Count);
+        var locals = new List<(Vector3 Local, float Weight, Vector3 Press)>(deltas.Count);
         var rawRadial = new List<Weighted>(deltas.Count);
-        foreach (var (delta, weight) in deltas)
+        foreach (var (delta, weight, press) in deltas)
         {
             var local = Vector3.Transform(delta, inverseSectionRotation);
-            locals.Add((local, weight));
+            locals.Add((local, weight, press));
             rawRadial.Add(new Weighted(MathF.Sqrt(local.X * local.X + local.Z * local.Z), weight));
         }
         var envelope = WeightedPercentile(rawRadial, 0.97f);
@@ -478,11 +516,13 @@ internal static class StructuralMeshFitter
         var signedX = new List<Weighted>(locals.Count);
         var signedZ = new List<Weighted>(locals.Count);
         var longitudinal = new List<Weighted>(locals.Count);
-        foreach (var (local, weight) in locals)
+        foreach (var (local, weight, press) in locals)
         {
             var distance = MathF.Sqrt(local.X * local.X + local.Z * local.Z);
+            // The hull is the body as it lies on its soft tissue: that surface goes in pressed flat, and the trunk
+            // comes down on it as far as the soft tissue gives.
             if (distance <= envelope * 1.5f)
-                surface.Add((local, weight));
+                surface.Add((press == default ? local : local + Vector3.Transform(press, inverseSectionRotation), weight));
             if (distance > envelope)
                 continue;
             inliers.Add((local, weight));

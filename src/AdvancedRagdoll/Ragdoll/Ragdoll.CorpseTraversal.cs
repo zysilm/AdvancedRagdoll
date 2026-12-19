@@ -1213,16 +1213,17 @@ public unsafe partial class Ragdoll
         }
 
         /// <summary>The nearest static (the ground) along a ray.</summary>
-        private struct StaticGroundHit : BepuPhysics.IRayHitHandler
+        internal struct StaticGroundHit : BepuPhysics.IRayHitHandler
         {
             public float T;
+            public Vector3 Normal;
             public bool AllowTest(BepuPhysics.Collidables.CollidableReference collidable)
                 => collidable.Mobility == BepuPhysics.Collidables.CollidableMobility.Static;
             public bool AllowTest(BepuPhysics.Collidables.CollidableReference collidable, int childIndex) => true;
             public void OnRayHit(in BepuPhysics.Trees.RayData ray, ref float maximumT, float t, Vector3 normal,
                 BepuPhysics.Collidables.CollidableReference collidable, int childIndex)
             {
-                if (t < T) T = t;
+                if (t < T) { T = t; Normal = normal; }
                 maximumT = t;
             }
         }

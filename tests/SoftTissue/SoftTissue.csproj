@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The rest shape and the ground flattening of soft tissue (Ragdoll.SoftTissueShape.cs), on the synthetic
+       humanoid and host of CollapseGolden.
+       It compiles every library source file (internal types). Run: dotnet run -c Release -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS0168;CS0169;CS0219;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The library's exact BepuPhysics package. -->
+    <PackageReference Include="BepuPhysics" Version="2.5.0-beta.22" />
+    <Compile Include="../../src/AdvancedRagdoll/**/*.cs" Exclude="../../src/AdvancedRagdoll/bin/**;../../src/AdvancedRagdoll/obj/**" Link="Production/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Fixtures/TestHumanoid.cs" Link="Fixtures/TestHumanoid.cs" />
+    <Compile Include="../CollapseGolden/Host.cs;../CollapseGolden/Humanoid.cs" Link="Fixtures/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -260,6 +260,14 @@ public unsafe partial class Ragdoll
             }
         }
 
+        /// <summary>A bone's orientation in the reference pose (model space); false when the skeleton gives none.</summary>
+        internal bool TryGetReferenceRotation(string bone, out Quaternion rotation)
+        {
+            var found = referenceBones.TryGetValue(bone, out var reference);
+            rotation = reference.Rotation;
+            return found;
+        }
+
         /// <summary>The anatomical frame of the joint between <paramref name="bone"/> and its parent body's bone.</summary>
         internal JointFrame ResolveJointFrame(
             string bone,

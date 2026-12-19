@@ -318,10 +318,10 @@ public unsafe partial class Ragdoll : IDisposable
         knee = new KneePowerLoss(ctx);
         collapse = new GuidedCollapse(ctx, random);
         external = new ExternalBodies(ctx);
-        softTissue = new SoftTissue(ctx);
         characterColliders = new CharacterColliders(ctx);
         corpseTraversal = new CorpseTraversal(ctx);
         joints = new JointModel(ctx);
+        softTissue = new SoftTissue(ctx, joints);
         poseHold = new PoseHold(ctx, joints);
         poseWriter = new PoseWriter(ctx);
         ctx.Recorder = recorder = new Recorder(ctx);
