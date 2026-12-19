@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [BodyHandoff, BoundedMeshContacts, HairPhysics, MeshColliders, MeshDeformation, MeshDispatcher, MeshLod, MeshVolume, SoftTissue,
+        project: [BodyHandoff, BoundedMeshContacts, HairPhysics, MeshColliders, MeshDeformation, MeshDispatcher, MeshLod, MeshVolume, SoftTissue, ArmContact,
                   ElbowHinge, RagdollRecording, RagdollTrigger, RetainedGarments, SurfaceQueries, WeaponBodyMesh, WeaponRelease,
                   WorldPhysics]
     steps:

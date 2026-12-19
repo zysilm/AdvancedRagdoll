@@ -840,7 +840,7 @@ B 18 da p=BEA0B697,3E126FC4,3E9B6C06 q=3EEA5F77,3F059B71,3F1D04D2,BEC0D8FD v=BF2
 B 19 da p=BC2CE322,3DB2D18C,3ECCD253 q=3EDA184A,3F106BAD,3F17B889,BEC5AAF2 v=BF174C0F,408A0AAC,BE00AA3A w=BF7202FF,3E4444B8,BFEE041F
 B 20 da p=3E4345CC,3DBC7F2B,3EECFEAD q=3ED69857,3F15DE06,3F0D40CC,BED78146 v=BEC820A7,4081D0CA,BE0D9564 w=BFDB99FC,3EA8DFC4,BE9EAADB
 B 21 da p=3ECE7BDD,3E148407,3F073EDF q=BDA36547,BF4E482F,BDE138EF,3F138F6C v=BF0BC247,4083AFF7,BE388193 w=BE51CB00,BEE18EBF,40B035D8
-H C121C931B30FD37A awake=22 constraints=126
+H C121C931B30FD37A awake=22 constraints=128
 F 33
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3F2AAAAB previousDescentSpeed=C0750482 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#10 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F97776C prevAllAsleep=0
 B 0 da p=BEF22E54,3E755570,3E147A42 q=BF1AF9EC,3EC73F23,3ED761A8,3F0D687D v=BF1F73D1,408304AB,BE7C1A92 w=BE8DACA9,BDD6DBDF,3F2DCA1E
@@ -1554,22 +1554,22 @@ P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3E2AAAAA previousDescen
 H 82F11471722B325F awake=22 constraints=107
 F 64
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3E199999 previousDescentSpeed=40202DB3 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F2AA9E2 prevAllAsleep=0
-H 48C54CA0ACD66815 awake=22 constraints=107
+H 48C54CA0ACD66815 awake=22 constraints=108
 F 65
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3E088888 previousDescentSpeed=402DB35F impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F266598 prevAllAsleep=0
-H 12A663413650C116 awake=22 constraints=107
+H 12A663413650C116 awake=22 constraints=108
 F 66
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3DEEEEEE previousDescentSpeed=403ACA4E impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F22214E prevAllAsleep=0
-H 5B1A393EECA34DE5 awake=22 constraints=107
+H 5B1A393EECA34DE5 awake=22 constraints=108
 F 67
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3DCCCCCC previousDescentSpeed=403F5B95 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F1DDD04 prevAllAsleep=0
-H 2A211F3B33F99D82 awake=22 constraints=109
+H 2A211F3B33F99D82 awake=22 constraints=110
 F 68
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3DAAAAAA previousDescentSpeed=4036D703 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F1998BA prevAllAsleep=0
-H 47E88226DA5D9DFB awake=22 constraints=112
+H 47E88226DA5D9DFB awake=22 constraints=113
 F 69
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3D888888 previousDescentSpeed=402F806A impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F155470 prevAllAsleep=0
-H F1FB07707AE922E9 awake=22 constraints=116
+H F1FB07707AE922E9 awake=22 constraints=118
 F 70
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3D4CCCCC previousDescentSpeed=3FEC060C impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F111026 prevAllAsleep=0
 B 0 da p=BF2BBD6D,3E92EA51,3D870FE8 q=BF3D1CC6,3E8864D7,3F003153,3EBA6C20 v=3F412936,C023BA3C,3E6D29AC w=BF3C130E,BD3A2096,3F71615F
@@ -1594,13 +1594,13 @@ B 18 da p=BF0981BC,3EB19CFF,3E66B53E q=3EB6DE94,3F244D6B,3F06343A,BEDCA1F7 v=3F1
 B 19 da p=BE7F75B0,3EC7D9B0,3EAEC46B q=3EED6A94,3EE875EE,3F34A4B4,BE91A437 v=3ECCA395,C027872D,3ED8FEA7 w=40451AE8,3E8BF037,C0DC6194
 B 20 da p=BDCE986E,3E83A4F4,3ECD5CB2 q=3F0180FB,3EAED771,3F419E2F,BE712575 v=3DF192A8,C045C804,3E119CD0 w=3F94ED42,3F2E0817,BFF0036D
 B 21 da p=3DAC9183,3E0D94EE,3EF3C2EB q=BE98D3A4,BF35F0DA,BEE4901A,3EE8AC86 v=BE45B819,C04FBBCF,BDC58F82 w=BF4B03FD,BF7B1CF4,409235C1
-H DBDB6679E88CF592 awake=22 constraints=118
+H DBDB6679E88CF592 awake=22 constraints=120
 F 71
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3D088888 previousDescentSpeed=3FC44416 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F0CCBDC prevAllAsleep=0
-H D8ADBD990B7BB402 awake=22 constraints=117
+H D8ADBD990B7BB402 awake=22 constraints=119
 F 72
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=3C888887 previousDescentSpeed=3FB930D4 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F088792 prevAllAsleep=0
-H 5DB5351C9DA73D46 awake=22 constraints=115
+H 5DB5351C9DA73D46 awake=22 constraints=117
 F 73
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=3FC3357C impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F044348 prevAllAsleep=0
 H 738AFD72C8D01A62 awake=22 constraints=118
@@ -1947,7 +1947,7 @@ B 18 da p=BECF8BB6,3E257EAB,3E89AF92 q=3EC56531,3F0A6189,3F287ACA,BEB5C51F v=3E3
 B 19 da p=BDF94664,3DE43B74,3ED1F025 q=3EBA2C97,3F12AA63,3F23BA09,BEB8F899 v=3E05793F,40998CA3,BEDC604D w=3FA1A14F,BDA0A9DE,BF17E3BD
 B 20 da p=3D8CD2D3,3DE1CAD5,3EFFCDBA q=3EBD1B8F,3F16F21B,3F1A35FC,BEC84CAB v=3DD4B73C,40980C6C,BEF239B1 w=3FC256EB,3E34E0E0,3F40D2E8
 B 21 da p=3E9380E3,3E111626,3F1AABAD q=BE532FDB,BF4DC6A0,BEAAFA4E,3EE4E126 v=3DB3E326,40993176,BEFC7580 w=3F59AD7F,3E9A2783,3F423638
-H 32F6032DA1ACD013 awake=22 constraints=129
+H 32F6032DA1ACD013 awake=22 constraints=131
 F 129
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C090C35B impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F9BBBB6 prevAllAsleep=0
 B 0 da p=BF0B4D32,3E8626AD,3DB8A268 q=BF169B9B,3EDB5BC2,3EC775FC,3F107DA7 v=3E2D9657,409102BC,BEEAD558 w=3B2CAD63,BC39A9B5,3DC906DB
@@ -1972,7 +1972,7 @@ B 18 da p=BECE2332,3E74B8D8,3E85EB25 q=3EC48AF7,3F0AA927,3F2876D4,BEB5E5FC v=3E2
 B 19 da p=BDF4F69D,3E41C575,3ECE7238 q=3EBA0A4D,3F11B3FE,3F24B5FB,BEB8A737 v=3E00A052,40929DAA,BECADBD1 w=3E45B4C2,BD667CA0,BE0F42C2
 B 20 da p=3D9083DD,3E3FC4DD,3EFBEBCF q=3EBB9B59,3F15FD71,3F1AD3AE,BECAAAF7 v=3DEE65F9,40915310,BEE15836 w=3EE0C3CA,3E3E729F,3BE19591
 B 21 da p=3E9450B9,3E60060C,3F189E69 q=BE4AF826,BF4D9074,BEAAA240,3EE7BCD4 v=3DD30E3E,4090E76A,BEF21003 w=3E9469B7,3E777591,3F881FC4
-H 84474C4B613558BA awake=22 constraints=115
+H 84474C4B613558BA awake=22 constraints=117
 F 130
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C088E0C8 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F999991 prevAllAsleep=0
 B 0 da p=BF0A9A65,3EAB8AF5,3DA9192B q=BF16AD88,3EDB0C49,3EC7AB37,3F1076B8 v=3E24ACFB,408945D3,BEE7AB94 w=3CF63C12,BCC68013,3DC3781F
@@ -1997,7 +1997,7 @@ B 18 da p=BECCDCF2,3E9FD8D2,3E823CEA q=3EC3C57A,3F0AE696,3F288E59,BEB5A842 v=3E1
 B 19 da p=BDF0A803,3E86ABA2,3ECB3BDF q=3EBA1529,3F1198CF,3F24DDC4,BEB863F7 v=3E015EC2,408AAA1E,BEBB7C08 w=BD02006B,BD1EE8EE,3CA224EA
 B 20 da p=3D94F9DA,3E855D0D,3EF864B3 q=3EBC24DF,3F157BD6,3F1B0903,BECB0757 v=3E0C97F1,40898CC9,BECC066A w=3DE6FE38,3E376A7F,BE3116AF
 B 21 da p=3E955C37,3E95512C,3F16ACFD q=BE45727D,BF4DC2B1,BEA89181,3EE9BC9B v=3E088B5E,4088ECA2,BEE38101 w=BE314076,3E5FB8DF,3F45F4C7
-H B29D0AD2F21BA9F4 awake=22 constraints=115
+H B29D0AD2F21BA9F4 awake=22 constraints=117
 F 131
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C080BF99 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F97776C prevAllAsleep=0
 B 0 da p=BF09EE60,3ECECCC9,3D99DAAC q=BF16C3CE,3EDAA743,3EC7E816,3F1070B2 v=3E1F7D0B,408125B6,BEE2AC05 w=3CFBECDC,BD0BA6DA,3DE88C07
@@ -2022,7 +2022,7 @@ B 18 da p=BECBA7BE,3EC335E6,3E7D503A q=3EC2EE53,3F0B2CDC,3F28A398,BEB56995 v=3E0
 B 19 da p=BDEC6A4A,3EAA4BEA,3EC833E1 q=3EB9D232,3F11AB84,3F24E077,BEB862C1 v=3DFA8B69,40829097,BEB37068 w=3C9655D4,BD845821,3CCAA5CE
 B 20 da p=3D99BE10,3EA8B0CD,3EF527D5 q=3EBCC53D,3F15174A,3F1B2DC9,BECB29D5 v=3E0DB1A8,40816DE8,BEBD5A86 w=3DE0299A,3E0B8ACC,BE1CAE7E
 B 21 da p=3E969282,3EB87768,3F14DB67 q=BE43BD1F,BF4DE9A1,BEA65131,3EEB2B1E v=3E13B23F,4080AF23,BED4CFEC w=BEAE23A9,3E9E98E2,3EC09646
-H 1D5D6FDE993AEA61 awake=22 constraints=115
+H 1D5D6FDE993AEA61 awake=22 constraints=117
 F 132
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C070DE51 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F955547 prevAllAsleep=0
 B 0 da p=BF0946D6,3EEFDAA7,3D8AFEB3 q=BF16DEA9,3EDA356E,3EC82787,3F1069BB v=3E1BB055,4071A381,BEDC7F62 w=3CF3A169,BD25069A,3DFCEBFF
@@ -2047,7 +2047,7 @@ B 18 da p=BECA7BC2,3EE464A9,3E765738 q=3EC21C91,3F0B7A0A,3F28AF67,BEB53172 v=3E0
 B 19 da p=BDE861BE,3ECBC35E,3EC53EB7 q=3EB98AB5,3F11B1CE,3F24FA9B,BEB83950 v=3DED2CF3,4074E763,BEB0B770 w=3CE03391,BDC988E6,BC0B448A
 B 20 da p=3D9E2F43,3EC9D7E9,3EF21925 q=3EBD3A6C,3F14C0A1,3F1B5EF8,BECB248E v=3DFE7723,40727E7D,BEB44E64 w=3DC6D3A1,3D8061E2,BE2C7865
 B 21 da p=3E97C460,3ED95C27,3F132850 q=BE454B21,BF4DDFB0,BEA475F9,3EEC4854 v=3E0B1D10,407041F3,BEC69F2C w=BECB441E,3EC44B0F,B95E5100
-H E75F75B4B169B264 awake=22 constraints=115
+H E75F75B4B169B264 awake=22 constraints=117
 F 133
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C06008E4 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F933322 prevAllAsleep=0
 B 0 da p=BF08A362,3F0755F4,3D7926A6 q=BF16FCB7,3ED9BCE1,3EC868AF,3F106136 v=3E17B0E7,4060D21B,BED5B7CE w=3CDF76E7,BD2E2717,3E060B25
@@ -2072,7 +2072,7 @@ B 18 da p=BEC955A8,3F01ADD4,3E6F8B24 q=3EC15D89,3F0BC9E4,3F28AFA9,BEB50691 v=3E0
 B 19 da p=BDE48352,3EEB0DB4,3EC24FB8 q=3EB936B6,3F11C2A3,3F251821,BEB7EEC1 v=3DE65302,406484E7,BEAFA9BF w=3B8E888E,BE063946,BBB0957A
 B 20 da p=3DA218FF,3EE8CC02,3EEF2C7D q=3EBD8E27,3F147AC3,3F1BA234,BECAD506 v=3DE0409D,4061EBDC,BEAC86C5 w=3DC48CBF,BCBD7355,BE4469C5
 B 21 da p=3E98D8A2,3EF7F52C,3F119467 q=BE492FE6,BF4DB5A7,BEA2FABB,3EED0F1C v=3DF714FF,405F075F,BEB792FC w=BEE6A2D1,3ECA738B,BE748535
-H 0E9F3DD2582969C6 awake=22 constraints=115
+H 0E9F3DD2582969C6 awake=22 constraints=117
 F 134
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C04F44C6 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F9110FD prevAllAsleep=0
 B 0 da p=BF080494,3F15A009,3D5D3BF2 q=BF171D50,3ED9414D,3EC8ABC7,3F10565A v=3E1321E4,405013AD,BECEC3D2 w=3CC18650,BD2C8D0D,3E0BA9AB
@@ -2097,7 +2097,7 @@ B 18 da p=BEC834FE,3F100CA5,3E68EAAD q=3EC0B463,3F0C182F,3F28A596,BEB4EE67 v=3E0
 B 19 da p=BDE0AA8C,3F041330,3EBF6574 q=3EB8C812,3F11DFBE,3F2535C8,BEB79726 v=3DE7F30F,40540AFA,BEAE6A6C w=3BFB1412,BE247C21,3C5F576F
 B 20 da p=3DA5A3EB,3F02C3F0,3EEC62E0 q=3EBDB0B6,3F144119,3F1BFD3D,BECA457B v=3DCF3A7C,405141C7,BEA3FB0F w=3DD9084C,BDDEAE21,BE548957
 B 21 da p=3E99CC83,3F0A22FC,3F102298 q=BE4E2FD8,BF4D895C,BEA1979D,3EED88D2 v=3DDA4456,404E023D,BEA70E25 w=BF00E67C,3EB9A203,BEA5081E
-H 8942D447D0D4298F awake=22 constraints=115
+H 8942D447D0D4298F awake=22 constraints=116
 F 135
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C03ECF43 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F8EEED8 prevAllAsleep=0
 B 0 da p=BF076AE0,3F22CF34,3D423D27 q=BF173F81,3ED8C5E0,3EC8F09B,3F1048FC v=3E0E45A9,403FA054,BEC7E7DA w=3CA3648E,BD2171B3,3E0E9265
@@ -2122,7 +2122,7 @@ B 18 da p=BEC719EB,3F1D51CD,3E6275AF q=3EC020F1,3F0C6267,3F2892FF,BEB4EA65 v=3E0
 B 19 da p=BDDCBF15,3F118786,3EBC817B q=3EB8470C,3F120473,3F25557D,BEB731D1 v=3DED4315,4043B65B,BEACD5E7 w=BB42E6A1,BE3A4B55,3C2E56B4
 B 20 da p=3DA90226,3F100704,3EE9BF2B q=3EBD99BA,3F1411E1,3F1C6FD5,BEC98307 v=3DC79E48,4040C6AD,BE9B048E w=3DF8482D,BE419FA7,BE5A4DAD
 B 21 da p=3E9AA520,3F172CCF,3F0ED50F q=BE5366D6,BF4D6BF7,BEA02999,3EEDC106 v=3DC264F8,403D5F58,BE95ECC7 w=BF08D423,3E9AF602,BEA91190
-H B9A48B5BCE8FB244 awake=22 constraints=115
+H B9A48B5BCE8FB244 awake=22 constraints=116
 F 136
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C02ED2F1 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F8CCCB3 prevAllAsleep=0
 B 0 da p=BF06D64D,3F2EEA67,3D282367 q=BF17620E,3ED84D22,3EC93790,3F103955 v=3E09893A,402FA344,BEC14C5F w=3C8E941F,BD0DBCF1,3E0F8023
@@ -2147,7 +2147,7 @@ B 18 da p=BEC6041C,3F2983BE,3E5C2B5E q=3EBFA1C5,3F0CA799,3F287965,BEB4F9AE v=3E0
 B 19 da p=BDD8BE42,3F1DE911,3EB9A471 q=3EB7B7E0,3F122AD5,3F257B28,BEB6BF02 v=3DF1B2E6,4033C56E,BEAB3279 w=BAA121F2,BE4D86AD,3B48FC0C
 B 20 da p=3DAC4599,3F1C3549,3EE74071 q=3EBD551C,3F13F086,3F1CF368,BEC88BAF v=3DC15150,4030BBE9,BE929E89 w=3DED4859,BE8580FD,BE63DA78
 B 21 da p=3E9B65B9,3F231FD1,3F0DAB67 q=BE587A44,BF4D6085,BE9EC07C,3EEDB678 v=3DAC5075,402D3832,BE856FE7 w=BF08E373,3E67FA59,BEAABBD3
-H 543EE0123742D737 awake=22 constraints=115
+H 543EE0123742D737 awake=22 constraints=116
 F 137
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C01F5235 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F8AAA8E prevAllAsleep=0
 B 0 da p=BF06468C,3F39F9EC,3D0EE555 q=BF1783E4,3ED7D89E,3EC98179,3F1027A2 v=3E0529B5,40202207,BEBAF726 w=3C833903,BCE6902A,3E0F3C29
@@ -2172,7 +2172,7 @@ B 18 da p=BEC4F2FF,3F34AA6A,3E560AC9 q=3EBF3422,3F0CE7E6,3F285A0A,BEB51A45 v=3DF
 B 19 da p=BDD4B0E3,3F293F72,3EB6CED8 q=3EB722CE,3F1251D5,3F25A624,BEB63BD3 v=3DF3B2A8,402449E1,BEA955A8 w=3B4D26DE,BE5C871F,BBBBB78E
 B 20 da p=3DAF6876,3F27570D,3EE4E308 q=3EBCE7A5,3F13DBBA,3F1D84D8,BEC76759 v=3DB8CD67,40212F95,BE8B2C5D w=3DF79983,BEA4A4FC,BE65CD74
 B 21 da p=3E9C0EB6,3F2E044B,3F0CA31D q=BE5D50D1,BF4D6399,BE9D80AA,3EED635F v=3D9613EF,401D8C2B,BE6CB62D w=BF002E41,3E111958,BEB156D5
-H 0FD631A6DBC70EB3 awake=22 constraints=115
+H 0FD631A6DBC70EB3 awake=22 constraints=116
 F 138
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C0104863 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F888869 prevAllAsleep=0
 B 0 da p=BF05BB38,3F4405DA,3CECF2DE q=BF17A433,3ED7694D,3EC9CF10,3F101426 v=3E012521,4011190C,BEB4EB26 w=3C7BAD64,BCA98206,3E0E0572
@@ -2197,7 +2197,7 @@ B 18 da p=BEC3E645,3F3ECDA1,3E5013B6 q=3EBED3E6,3F0D23B4,3F283693,BEB54943 v=3DF
 B 19 da p=BDD0A10C,3F339251,3EB402AB q=3EB6845E,3F1277F3,3F25D684,BEB5B020 v=3DF37DBD,40153EF0,BEA6E137 w=3C5E2F5C,BE690FB4,BBBD7646
 B 20 da p=3DB262D7,3F317488,3EE2A323 q=3EBC5610,3F13D031,3F1E21BE,BEC6217C v=3DAEF56E,40121BDE,BE8489C9 w=3DF92AAD,BEBCC689,BE681E48
 B 21 da p=3E9CA032,3F37E26D,3F0BB8C5 q=BE61CB8D,BF4D7165,BE9C86EF,3EECCA9B v=3D805C15,400E5B75,BE51F070 w=BEE1D069,3D5C7F73,BEB5DDEB
-H 7DD86E17997129F8 awake=22 constraints=115
+H 7DD86E17997129F8 awake=22 constraints=116
 F 139
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=C001B286 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F866644 prevAllAsleep=0
 B 0 da p=BF0533FC,3F4D1613,3CBDAAD5 q=BF17C288,3ED6FFF9,3ECA203D,3F0FFF18 v=3DFACA34,400284EA,BEAF2E08 w=3C76218B,BC5491E7,3E0BCF9A
@@ -2222,7 +2222,7 @@ B 18 da p=BEC2DE1A,3F47F4F9,3E4A464E q=3EBE7C80,3F0D5B65,3F2810FC,BEB5830B v=3DF
 B 19 da p=BDCC96CD,3F3CE8F1,3EB1430A q=3EB5E0F8,3F129F02,3F2608FF,BEB51D48 v=3DF18C83,40069EDD,BEA3A29F w=3C855473,BE711020,BBC5A67B
 B 20 da p=3DB53396,3F3A9574,3EE07DFF q=3EBBAA34,3F13CBAF,3F1EC645,BEC4C278 v=3DA56976,400379AC,BE7CF006 w=3DFCEDEE,BECD9DAA,BE67EAF4
 B 21 da p=3E9D1BCF,3F40C27B,3F0AE891 q=BE65C976,BF4D889A,BE9BDDE1,3EEBF376 v=3D59760D,3FFF4D1D,BE3AC95F w=BEBCD139,BD0538AE,BEB461DB
-H 2545F1075F97B189 awake=22 constraints=115
+H 2545F1075F97B189 awake=22 constraints=116
 F 140
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=BFE71BCC impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F84441F prevAllAsleep=0
 S bodies<=22 active=22 statics=2
@@ -2248,7 +2248,7 @@ B 18 da p=BEC1DAEA,3F5027D2,3E44A2C5 q=3EBE29F5,3F0D8FA3,3F27EAE4,BEB5C3B5 v=3DF
 B 19 da p=BDC89908,3F454A4B,3EAE9347 q=3EB53871,3F12C5AE,3F263D47,BEB488E3 v=3DEE080C,3FF0CCE1,BE9FA636 w=3CAF4015,BE74739C,BBAFE61C
 B 20 da p=3DB7DE2C,3F42C132,3EDE716B q=3EBAE8CB,3F13CA85,3F1F7007,BEC357AA v=3D9CD970,3FEA896C,BE71CDFF w=3E04C190,BED781E4,BE6359F3
 B 21 da p=3E9D8460,3F48AC9C,3F0A2EA4 q=BE692D1F,BF4DA7E6,BE9B87A5,3EEAE9E2 v=3D37F403,3FE2D580,BE274301 w=BE930F13,BDE574FB,BEAC97F6
-H 1E3FD5838D572171 awake=22 constraints=115
+H 1E3FD5838D572171 awake=22 constraints=116
 F 141
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=BFCBAEB2 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F8221FA prevAllAsleep=0
 B 0 da p=BF0430EC,3F5C6192,3C46EB88 q=BF17F84C,3ED64051,3ECACB5D,3F0FD1A2 v=3DECEC58,3FCD557D,BEA49DDE w=3C78B849,3A8DEC70,3E050533
@@ -2273,7 +2273,7 @@ B 18 da p=BEC0DD30,3F576D54,3E3F290E q=3EBDD8EB,3F0DC0F1,3F27C5CA,BEB607BA v=3DE
 B 19 da p=BDC4AE78,3F4CBD23,3EABF611 q=3EB48BDC,3F12EB90,3F26729E,BEB3F5B8 v=3DE8F012,3FD52490,BE9B1C13 w=3CAF6A51,BE75C56A,BB82C5AE
 B 20 da p=3DBA6682,3F49FEEF,3EDC7B24 q=3EBA1CD6,3F13CB92,3F201AD4,BEC1E715 v=3D9517C4,3FCEF505,BE67C448 w=3DF672E7,BEDACF0F,BE644CC8
 B 21 da p=3E9DDD0C,3F4FA8B2,3F09871C q=BE6BE8C8,BF4DCD90,BE9B8305,3EE9B997 v=3D1C6075,3FC746F0,BE1766F7 w=BE513512,BE3BB3CA,BEA21DF6
-H C2E52AB47499D906 awake=22 constraints=115
+H C2E52AB47499D906 awake=22 constraints=116
 F 142
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=BFB11666 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F7FFFAA prevAllAsleep=0
 B 0 da p=BF03B4BC,3F62AB4D,3BE184DA q=BF180F94,3ED5E9DD,3ECB23A2,3F0FBA0B v=3DE67198,3FB2B97D,BE9FBF45 w=3C8166EF,3BDD5BA6,3E009535
@@ -2298,7 +2298,7 @@ B 18 da p=BEBFE551,3F5DCC68,3E39D8B4 q=3EBD8742,3F0DEFEE,3F27A296,BEB64C09 v=3DE
 B 19 da p=BDC0DD2F,3F53481E,3EA96D20 q=3EB3E3A5,3F131132,3F26A6F1,BEB36142 v=3DE2956B,3FBA43BD,BE964254 w=3CB418D0,BE70BFB7,BBF21225
 B 20 da p=3DBCCF38,3F5055AF,3EDA98BA q=3EB94F81,3F13CDFF,3F20C31D,BEC07601 v=3D8DE5DC,3FB43121,BE5EEBAE w=3E045E06,BED96EA1,BE59B6F2
 B 21 da p=3E9E28EA,3F55BE55,3F08EE0D q=BE6E04B6,BF4DF838,BE9BCA80,3EE869E6 v=3D0661A8,3FAC9964,BE0B25E6 w=BDFD528C,BE7A5AF6,BE972830
-H F6B72F5865E1B902 awake=22 constraints=113
+H F6B72F5865E1B902 awake=22 constraints=114
 F 143
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=BF974BFB impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F7BBB60 prevAllAsleep=0
 B 0 da p=BF033BEA,3F681639,3AE8F483 q=BF182491,3ED59953,3ECB7C52,3F0FA266 v=3DE03FBB,3F98EA59,BE9B1B33 w=3C8161D8,3C3948FF,3DF6CE56
@@ -2679,7 +2679,7 @@ P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescen
 H FEC2CB25C0D4B499 awake=22 constraints=112
 F 159
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=3FCA19C0 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F3776C0 prevAllAsleep=0
-H C692C40337418952 awake=22 constraints=113
+H C692C40337418952 awake=22 constraints=114
 F 160
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=3FE8B93B impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F333276 prevAllAsleep=0
 S bodies<=22 active=22 statics=2
@@ -2705,34 +2705,34 @@ B 18 da p=BEB293F3,3F4E2B49,3DE1B188 q=3EB8925C,3F0FC0F6,3F26DB6D,BEB887D5 v=3D8
 B 19 da p=BD8E2527,3F453BAD,3E86E06E q=3EADB09D,3F1391BE,3F291042,BEAEC131 v=3D86C1E9,BFE74CDF,BE3ADC75 w=3D098464,3CC25BE6,BC25A9D6
 B 20 da p=3DE30D5D,3F400578,3EBD080C q=3EB2A045,3F12648E,3F272DDD,BEB4E17D v=3D8F2924,BFE8B56B,BE444059 w=3D2DDD93,3D44D7AA,BD20B2AB
 B 21 da p=3EA41DBB,3F427C04,3EFC23C1 q=BE5575D5,BF4F8FE9,BEB46133,3ED636C8 v=3D8CAE42,BFEAB436,BE3E3448 w=3EA78247,BE4D7F6C,3D83077F
-H 318E4C139B2335C3 awake=22 constraints=114
+H 318E4C139B2335C3 awake=22 constraints=115
 F 161
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=40033727 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F2EEE2C prevAllAsleep=0
-H 23157D4051ACE80D awake=22 constraints=115
+H 23157D4051ACE80D awake=22 constraints=116
 F 162
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=4011A007 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F2AA9E2 prevAllAsleep=0
-H A163126FFCDAC94C awake=22 constraints=115
+H A163126FFCDAC94C awake=22 constraints=116
 F 163
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=401F9A06 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F266598 prevAllAsleep=0
-H 96287EBF10B2A243 awake=22 constraints=115
+H 96287EBF10B2A243 awake=22 constraints=116
 F 164
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=402D261A impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F22214E prevAllAsleep=0
-H B59948C0C71EBF49 awake=22 constraints=115
+H B59948C0C71EBF49 awake=22 constraints=116
 F 165
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=403A4832 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F1DDD04 prevAllAsleep=0
-H C2C66073EA72FD12 awake=22 constraints=115
+H C2C66073EA72FD12 awake=22 constraints=116
 F 166
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=40470A5C impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F1998BA prevAllAsleep=0
-H 43D2B2C82A71178D awake=22 constraints=115
+H 43D2B2C82A71178D awake=22 constraints=116
 F 167
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=40538EE5 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F155470 prevAllAsleep=0
-H 45D7EB162E16472C awake=22 constraints=115
+H 45D7EB162E16472C awake=22 constraints=116
 F 168
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=405FF97A impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F111026 prevAllAsleep=0
-H 7A582071D97BCEB2 awake=22 constraints=115
+H 7A582071D97BCEB2 awake=22 constraints=116
 F 169
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=406C6BD4 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F0CCBDC prevAllAsleep=0
-H 1585E9CF2A7EBAE4 awake=22 constraints=115
+H 1585E9CF2A7EBAE4 awake=22 constraints=116
 F 170
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=407905D6 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F088792 prevAllAsleep=0
 B 0 da p=BEF52468,3EA79B62,BDBC6BA5 q=BF18FC90,3ED3C28B,3ECDADF9,3F0EA25E v=3D471363,C079163D,BE0C7F4A w=BD439987,BB0D2775,BD305294
@@ -2757,27 +2757,27 @@ B 18 da p=BEADA9D4,3E9F90DF,3DAAF920 q=3EB97F13,3F0F8CBB,3F26B748,BEB8BFBB v=3D5
 B 19 da p=BD7220A4,3E8D76D9,3E710574 q=3EB02B4C,3F12C265,3F28C16B,BEB02F9F v=3D697B24,C079847B,BE1DF7F6 w=BC89EF0A,3DE03ADD,BD2F6160
 B 20 da p=3DFC151B,3E82B016,3EACDEB2 q=3EB61CD4,3F11393D,3F268E8E,BEB773BE v=3D9600CC,C0798555,BE3BB410 w=BCECB394,3E2990CA,BC4FFC25
 B 21 da p=3EAB16B7,3E8709C8,3EEAEF77 q=BE45CEFC,BF4EB90D,BEBC386A,3ED67883 v=3DB62727,C079910B,BE56B6BD w=3E0F1DE5,3CD6AB70,3D46A716
-H C9B44F5088D00461 awake=22 constraints=115
+H C9B44F5088D00461 awake=22 constraints=116
 F 171
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=4082F228 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F044348 prevAllAsleep=0
-H D3A50E614E89B2AF awake=22 constraints=115
+H D3A50E614E89B2AF awake=22 constraints=116
 F 172
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=40899268 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3EFFFDFC prevAllAsleep=0
-H 2FB7A8322C60EEAE awake=22 constraints=115
+H 2FB7A8322C60EEAE awake=22 constraints=116
 F 173
 P impactFreezeRemaining=BC72DD2E impactCooldownRemaining=00000000 previousDescentSpeed=408C1A47 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#0 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3EF77568 prevAllAsleep=0
-H D5C0931B8763668C awake=22 constraints=115
+H D5C0931B8763668C awake=22 constraints=116
 F 174
 RI Ragdoll: landing at 4.4 m/s (severity 0.27) — 29ms freeze, 0.35 m/s heave, follow-through released
 E HardLanding speed=408C1A47
 P impactFreezeRemaining=3CF1500D impactCooldownRemaining=3F333333 previousDescentSpeed=BE53399B impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#10 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F9DDDDB prevAllAsleep=0
-H A7A94FA6640E9EE2 awake=22 constraints=128
+H A7A94FA6640E9EE2 awake=22 constraints=129
 F 175
 P impactFreezeRemaining=3C518DA4 impactCooldownRemaining=3F333333 previousDescentSpeed=BE53399B impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#10 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F9BBBB6 prevAllAsleep=0
-H A7A94FA6640E9EE2 awake=22 constraints=128
+H A7A94FA6640E9EE2 awake=22 constraints=129
 F 176
 P impactFreezeRemaining=BB7E1348 impactCooldownRemaining=3F333333 previousDescentSpeed=BE53399B impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#10 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F999991 prevAllAsleep=0
-H A7A94FA6640E9EE2 awake=22 constraints=128
+H A7A94FA6640E9EE2 awake=22 constraints=129
 F 177
 P impactFreezeRemaining=BB7E1348 impactCooldownRemaining=3F2EEEEF previousDescentSpeed=BE8C6320 impactRandomState=9E3779B9 attackStrikeTimer=00000000 strikePower=00000000 strikeColliderAddress=0x0 weaponPrevValid=0 struckThisWindow=[] strikeColliderAddresses=[] grabSlots=#0 nextGrabSlotId=1 suspendedNpcAddress=0x0 recoilRelaxers=#10 standingActive=0 standingConstraints=#0 wristConstraints=#0 carriedRigs=#0 externalBodies=#0 externalRigs=#0 externalBodyGeneration=0 biomechanicalSettleRemaining=3F97776C prevAllAsleep=0
 H E758F0E0FE8A3715 awake=22 constraints=126

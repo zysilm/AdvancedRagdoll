@@ -132,6 +132,7 @@ public unsafe partial class Ragdoll
         var connectedPairs = !genericSkeleton
             ? new HashSet<(int, int)>()
             : null;
+        var rootRelief = genericSkeleton ? null : new LimbRootRelief();
 
         rigBuilder.ResolveSolverBudget(targetIsLocalPlayer, genericSkeleton, out var solverIterations, out var solverSubsteps);
 
@@ -141,6 +142,7 @@ public unsafe partial class Ragdoll
             {
                 ConnectedPairs = connectedPairs,
                 StartOverlap = startOverlap = new StartOverlapAllowance(),
+                RootRelief = rootRelief,
                 ExternalDynamicBodies = externalDynamicBodyHandles,
                 ExternalRigDynamicBodies = externalRigDynamicBodyHandles,
                 ExternalRigNoRagdollContactBodies = externalRigNoRagdollContactBodyHandles,
@@ -292,7 +294,7 @@ public unsafe partial class Ragdoll
         // excluded cloth/weapon/breast bones (which keep their tiny literal masses).
         log.Info($"[Ragdoll Init] Anthropometric mass: resolved total = {bodies.TotalMass:F2} kg (body mass = {RagdollTuning.BodyMass:F1} kg)");
 
-        rigBuilder.CreateJoints(BoneDefs, bonePoses, bindPoseHingeFrames, connectedPairs);
+        rigBuilder.CreateJoints(BoneDefs, bonePoses, bindPoseHingeFrames, connectedPairs, rootRelief);
         softTissue.BuildPads(skel, structuralMeshFits);
 
         // Nothing to simulate (e.g. a non-humanoid skeleton with no qualifying segments).
@@ -703,6 +705,11 @@ public unsafe partial class Ragdoll
                 float segmentHalfLength;
                 var ragdollShapeScale = CollisionScale(ctx.RootScale);
                 float effectiveHalfLength = ResolveBodyHalfLength(def) * ragdollShapeScale;
+                // A limb with a thickness of its own reaches from its joint to the next one, whatever the race's bones
+                // measure: a fixed length left the far half of a long arm without a body, and other limbs went through it.
+                var limbLength = def.LimbThickness > 0f && boneToFirstChild.TryGetValue(def.Name, out var limbEnd)
+                    ? joints.ReferenceDistance(def.Name, limbEnd) * ragdollShapeScale : 0f;
+                if (limbLength > 0f) effectiveHalfLength = limbLength * 0.5f;
                 Quaternion capsuleWorldRot;
                 var fittedShapeCenterOffset = Vector3.Zero;
                 var preserveAnatomicalLength = def.Joint == JointType.Hinge;
@@ -766,7 +773,7 @@ public unsafe partial class Ragdoll
                         // (e.g., shin capsule overshoots the foot when the knee is bent).
                         // Use 45% of segment length (not 50% minus radius) to preserve capsule
                         // elongation for rotational stability — near-spheres lose orientation.
-                        var maxHalf = MathF.Max(0.02f, segLen * 0.45f);
+                        var maxHalf = MathF.Max(0.02f, segLen * (limbLength > 0f ? 0.5f : 0.45f));
                         if (!preserveAnatomicalLength && effectiveHalfLength > maxHalf)
                         {
                             log.Info($"[Ragdoll Init] '{def.Name}' capsule clamped: halfLen {effectiveHalfLength:F3} -> {maxHalf:F3} (segLen={segLen:F3})");
@@ -886,6 +893,15 @@ public unsafe partial class Ragdoll
                     runtimeColliderShape = RagdollColliderShape.Capsule;
                     shapeRadius = meshGeometry.RadiusX * ragdollShapeScale;
                     shapeHalfLength = effectiveHalfLength;
+                }
+                else if (limbLength > 0f)
+                {
+                    // Round, as an arm is: it lies on whichever side it comes down on, and is as thick there as the skin.
+                    runtimeColliderShape = RagdollColliderShape.Capsule;
+                    var least = ResolveBoxHalfExtents(def, 0f);
+                    shapeRadius = MathF.Max(def.LimbThickness * limbLength, MathF.Min(least.X, least.Z) * ragdollShapeScale);
+                    // Its round ends reach half their radius past the joints.
+                    shapeHalfLength = MathF.Max(0.01f, effectiveHalfLength - shapeRadius * 0.5f);
                 }
                 else if (def.ColliderShape == RagdollColliderShape.Box)
                 {
@@ -1030,7 +1046,7 @@ public unsafe partial class Ragdoll
                 }
 
                 bodyInertia = ApplyLimbInertia(
-                    bodyInertia, def, meshVolume != null || useStructuralMeshGeometry || def.HasMeshFit);
+                    bodyInertia, def, meshVolume != null || useStructuralMeshGeometry || def.HasMeshFit || limbLength > 0f);
                 if (def.SoftBody && meshVolume == null && !softChainLinks.Contains(def.Name))
                     SoftTissue.SpreadInertia(ref bodyInertia, Vector3.Distance(capsuleCenter, boneWorldPos));
 
@@ -1161,7 +1177,8 @@ public unsafe partial class Ragdoll
 
         /// <summary>Pass 3: each joint's own constraints, the connected pairs and the soft-tissue leashes.</summary>
         internal void CreateJoints(RagdollBoneDef[] BoneDefs, BonePoses poses,
-            Dictionary<string, BindPoseHingeFrame> bindPoseHingeFrames, HashSet<(int, int)>? connectedPairs)
+            Dictionary<string, BindPoseHingeFrame> bindPoseHingeFrames, HashSet<(int, int)>? connectedPairs,
+            LimbRootRelief? rootRelief)
         {
             var simulation = ctx.Simulation!;
             var boneWorldPositions = poses.WorldPositions;
@@ -1229,9 +1246,15 @@ public unsafe partial class Ragdoll
                     var parentRb = ragdollBones.Find(r => r.BoneIndex == rb.ParentBoneIndex);
                     if (parentRb.ParentBoneIndex >= 0 && boneIdxToBodyHandle.TryGetValue(parentRb.ParentBoneIndex, out var grandparentHandle))
                     {
-                        lo = Math.Min(rb.BodyHandle.Value, grandparentHandle.Value);
-                        hi = Math.Max(rb.BodyHandle.Value, grandparentHandle.Value);
-                        connectedPairs.Add((lo, hi));
+                        // The upper arm reaches across the body: it does meet the chest, away from the shoulder.
+                        if (rootRelief != null && IsUpperArmBone(skeletonProfile, rb.Name))
+                            rootRelief.Add(rb.BodyHandle.Value, grandparentHandle.Value, rb.CapsuleHalfLength);
+                        else
+                        {
+                            lo = Math.Min(rb.BodyHandle.Value, grandparentHandle.Value);
+                            hi = Math.Max(rb.BodyHandle.Value, grandparentHandle.Value);
+                            connectedPairs.Add((lo, hi));
+                        }
                     }
                 }
 

@@ -97,6 +97,10 @@ public sealed record SkeletonBoneDefinition
     public float BoxHalfExtentX { get; init; }
     public float BoxHalfExtentY { get; init; }
     public float BoxHalfExtentZ { get; init; }
+    /// <summary>Half the limb's thickness as a share of its bone's length in the skeleton's reference pose. Above 0 the
+    /// ragdoll's body reaches from this joint to the next one and is at least this thick (the sizes above stay the least
+    /// it has, and what other uses of the definition read); 0: the sizes above, as they are.</summary>
+    public float LimbThickness { get; init; }
     public string? Description { get; init; }
     public bool SoftBody { get; init; }
     public float SoftSpringFreq { get; init; } = 10f;

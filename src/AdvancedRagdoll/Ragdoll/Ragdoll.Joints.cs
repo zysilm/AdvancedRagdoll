@@ -240,6 +240,13 @@ public unsafe partial class Ragdoll
             public Vector3 LateralOut => Side < 0f ? -Lateral : Lateral;
         }
 
+        /// <summary>The distance between two bones in the reference pose (unscaled); 0 when it is not known. Unlike the
+        /// live pose it is a fact of the skeleton: no animation shortens it.</summary>
+        internal float ReferenceDistance(string from, string to)
+            => referenceBones.TryGetValue(from, out var a) && referenceBones.TryGetValue(to, out var b)
+                ? Vector3.Distance(a.Position, b.Position)
+                : 0f;
+
         /// <summary>Reads the reference pose of the skeleton's bones (model space), for the joint frames of the rig
         /// about to be built. Null, or a skeleton without a reference pose: the frames fall back to the root's.</summary>
         internal void CaptureReferencePose(IHostSkeleton? skel)

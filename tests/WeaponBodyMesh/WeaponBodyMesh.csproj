@@ -6,6 +6,7 @@
     <!-- The skeleton profile types: the contact helpers take a profile. -->
     <Compile Include="../../src/AdvancedRagdoll/SkeletonProfiles/*.cs" Link="Production/SkeletonProfiles/%(Filename)%(Extension)" />
     <Compile Include="../../src/AdvancedRagdoll/Rig/StructuralMeshFitter.cs" Link="Production/StructuralMeshFitter.cs" />
+    <Compile Include="../../src/AdvancedRagdoll/Rig/SoftFlattening.cs" Link="Production/SoftFlattening.cs" />
     <Compile Include="../../src/AdvancedRagdoll/MeshVolume/TwoSidedMesh.cs" Link="TwoSidedMesh.cs" />
     <Compile Include="../../src/AdvancedRagdoll/MeshVolume/BodyMeshGeometry.cs" Link="BodyMeshGeometry.cs" />
     <Compile Include="../../src/AdvancedRagdoll/MeshVolume/SurfaceMeshBvh.cs" Link="SurfaceMeshBvh.cs" />
