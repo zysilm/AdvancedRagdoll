@@ -43,8 +43,10 @@ public unsafe partial class Ragdoll
         // A late animation handoff must never revive a prone body.
         if (responseHeight > .08f && torso.Pose.Position.Y - pelvis.Pose.Position.Y > .55f * responseHeight &&
             pelvis.Pose.Position.Y - groundY > responseHeight && pelvis.Velocity.Linear.Y > -3f)
-            responseAge = 0f;
-        log.Info($"Biomechanics: actor=0x{targetCharacterAddress:X} balance={responseAge == 0f} height={responseHeight:F2}");
+            // Count animation time against leg support. Restarting it after a
+            // delayed handoff drives loaded knees straight a second time.
+            responseAge = handoffSampleValid ? Math.Clamp(elapsed, 0f, .22f) : 0f;
+        log.Info($"Biomechanics: actor=0x{targetCharacterAddress:X} balance={responseAge < .65f} age={responseAge:F2} height={responseHeight:F2}");
     }
 
     // Apply opposing impulses at body centres along the connecting line. This preserves
