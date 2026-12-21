@@ -30,9 +30,10 @@ second). Use `FixedDelay` or the animation triggers with `Auto()`.
 `RagdollHost.Settings` (an `IRagdollSettingsSource`) hands out two things:
 
 - `RagdollSettings`, taken once per activation: `AnatomicalRangeOfMotion` (the profile's ranges of motion instead of
-  the per-bone limits), `Biomechanics` (which also turns the anatomical ranges on), `KneeBuckle` (the knees give way
-  when physics starts; needs a profile that names the legs), `ExactGround` (on by default: the `Primary` ragdoll lies
-  on the triangles `IWorldQuery.TryCollectGroundTriangles` hands out).
+  the per-bone limits), `Biomechanics` (off by default; the README's clips call off and on Normal mode and Biomechanics
+  mode; on, it also turns the anatomical ranges on), `KneeBuckle` (the knees give way when physics starts; needs a
+  profile that names the legs), `ExactGround` (on by default: the `Primary` ragdoll lies on the triangles
+  `IWorldQuery.TryCollectGroundTriangles` hands out).
 - `RagdollLiveSettings`, read at the start of every step: `Water` (`Off`, `Water`, `DenseLiquid`) and `VerboseLog`.
 
 Without a settings source, the defaults apply.

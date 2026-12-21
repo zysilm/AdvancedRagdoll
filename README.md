@@ -17,17 +17,17 @@ Ragdoll physics for .NET games, built on [BepuPhysics 2](https://github.com/bepu
 - **Seamless takeover** from the death animation, keeping its motion
 - **Any skeleton**: a humanoid profile, or a rig generated automatically
 
-<p align="center"><img src="docs/images/fall-standing.svg" width="720" alt="Two stick figures collapse from the same standing pose; left with Biomechanics off, right with it on"></p>
+<p align="center"><img src="docs/images/fall-standing.svg" width="720" alt="Two stick figures collapse from the same standing pose; left in Normal mode, right in Biomechanics mode, both this library"></p>
 
-<sub>The same fall simulated twice from the same standing pose: Biomechanics off (left) and on (right).</sub>
+<sub>The same fall simulated twice from the same standing pose, both by this library: Normal mode (left) and Biomechanics mode (right).</sub>
 
-<p align="center"><img src="docs/images/fall-kneeling.svg" width="720" alt="Two stick figures that knelt in their death animation fall forward; left with Biomechanics off, right with it on"></p>
+<p align="center"><img src="docs/images/fall-kneeling.svg" width="720" alt="Two stick figures that knelt in their death animation fall forward; left in Normal mode, right in Biomechanics mode, both this library"></p>
 
-<sub>A death animation that drops to the knees, then physics from the kneeling pose: Biomechanics off (left) and on (right).</sub>
+<sub>A death animation that drops to the knees, then physics from the kneeling pose: Normal mode (left) and Biomechanics mode (right).</sub>
 
-<p align="center"><img src="docs/images/hang-drop.svg" width="720" alt="Two stick figures hung by both wrists from the same points, then dropped; left with Biomechanics off, right with it on"></p>
+<p align="center"><img src="docs/images/hang-drop.svg" width="720" alt="Two stick figures hung by both wrists from the same points, then dropped; left in Normal mode, right in Biomechanics mode, both this library"></p>
 
-<sub>The same body hung by both wrists from the same two points, then let go: Biomechanics off (left) and on (right).</sub>
+<sub>The same body hung by both wrists from the same two points, then let go: Normal mode (left) and Biomechanics mode (right).</sub>
 
 About the clips: [docs/HUMAN_MODEL.md](docs/HUMAN_MODEL.md#about-the-clips).
 
