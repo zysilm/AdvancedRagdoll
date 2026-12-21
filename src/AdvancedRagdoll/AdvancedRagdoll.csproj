@@ -38,6 +38,7 @@
     <RepositoryUrl>https://github.com/zysilm/AdvancedRagdoll</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
     <!-- Source Link (built into the .NET SDK) maps the embedded PDB to the commit and repository the package is built
          from; generated sources are embedded. -->
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -45,6 +46,7 @@
   <ItemGroup>
     <!-- The sample and tests live in tests/ at the repository root, with their own projects. -->
     <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />
+    <None Include="../../docs/images/icon.png" Pack="true" PackagePath="\" Link="icon.png" />
   </ItemGroup>
   <ItemGroup>
     <!-- Must stay the exact version the plugin references; pinned exactly ([x]) so the package does not float to a
