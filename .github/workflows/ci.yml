@@ -34,7 +34,7 @@ jobs:
       matrix:
         project: [BodyHandoff, BoundedMeshContacts, HairPhysics, MeshColliders, MeshDeformation, MeshDispatcher, MeshLod, MeshVolume, SoftTissue, ArmContact,
                   ElbowHinge, RagdollRecording, RagdollTrigger, RetainedGarments, SurfaceQueries, WeaponBodyMesh, WeaponRelease,
-                  WorldPhysics, PassiveLegMoments, PassiveResistance, ShoulderRhythm, MuscleTone, BioKnee, BioGrip]
+                  WorldPhysics, PassiveLegMoments, PassiveResistance, ShoulderRhythm, MuscleTone, BioKnee, BioGrip, SpinalResistance]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

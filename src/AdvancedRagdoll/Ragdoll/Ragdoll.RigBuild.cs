@@ -1634,6 +1634,9 @@ public unsafe partial class Ragdoll
 
                             var effectiveCone = boneDef.SwingLimit;
                             var neutralCone = effectiveCone;
+                            // Biomechanics: the passive curves shape the spine's range; its walls only catch what they cannot hold.
+                            if (joints.TrySpinalWalls(rb.Name, out var spinalCone, out _))
+                                effectiveCone = neutralCone = MathF.Max(effectiveCone, spinalCone);
                             var coneAxisParentLocal = axisParentLocal;
                             if (hasSwingRom)
                             {
@@ -1734,6 +1737,12 @@ public unsafe partial class Ragdoll
                         // clinical asymmetry); otherwise use the hand-set boneDef twist values.
                         var ballTwistMin = boneDef.TwistMinAngle;
                         var ballTwistMax = boneDef.TwistMaxAngle;
+                        // Biomechanics: the passive curves shape the spine's twist; its walls only catch what they cannot hold.
+                        if (joints.TrySpinalWalls(rb.Name, out _, out var spinalTwist))
+                        {
+                            ballTwistMin = MathF.Min(ballTwistMin, -spinalTwist);
+                            ballTwistMax = MathF.Max(ballTwistMax, spinalTwist);
+                        }
                         if (settings.RagdollAnatomicalRom && TryGetAnatomicalRom(skeletonProfile, rb.Name, out var ballRom))
                         {
                             ballTwistMin = ballRom.AxialMin;

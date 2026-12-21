@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The passive spine, neck and head of Biomechanics (src/AdvancedRagdoll/Rig/SpinalResistance.cs). Run: dotnet run -c Release -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/AdvancedRagdoll/Rig/SpinalResistance.cs" />
+  </ItemGroup>
+</Project>
