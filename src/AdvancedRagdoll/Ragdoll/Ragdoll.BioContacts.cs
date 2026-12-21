@@ -119,8 +119,8 @@ public unsafe partial class Ragdoll
         else if (Is(lm.Hand, name)) region = new(bony, BodyContactTissue.Skin);
         else if (profile.MassBudget.ProximalFingers.Any(f => Is(f, name))) region = new(bony, BodyContactTissue.Skin);
         else if (Is(lm.Thigh, name)) region = new(Soft(BodyContactTissue.ThighLayer), BodyContactTissue.Cloth, DistalBony: 0.88f);
-        else if (Is(lm.Shin, name)) region = new(bony, BodyContactTissue.Cloth);
-        else if (Is(lm.Calf, name)) region = new(Soft(BodyContactTissue.CalfLayer), BodyContactTissue.Cloth, DistalBony: 0.9f, BonyFront: true);
+        else if (Is(lm.Shin, name)) region = new(bony, BodyContactTissue.Knee);
+        else if (Is(lm.Calf, name)) region = new(Soft(BodyContactTissue.CalfLayer), BodyContactTissue.Knee, DistalBony: 0.9f, BonyFront: true);
         else if (Is(lm.Foot, name) || Is(lm.Toes, name)) region = new(bony, BodyContactTissue.Sole);
         else return false;
         return true;

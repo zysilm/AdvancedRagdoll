@@ -133,6 +133,12 @@ internal static class BodyContactTissue
     /// reconstructions, about 0.4-0.8 kinetic, memory). 0.8 static, 0.6 kinetic was measured as well: no better.</summary>
     internal static readonly Friction Cloth = new(0.6f, 0.45f);
 
+    /// <summary>The knee and the shin on the ground. A kneeling body rests most of its weight on the bony front of
+    /// the knee and the shin's edge, which press into the ground through a thin layer and grip it: with the cloth value
+    /// the knees of a kneeling body slid forward and the body sat back onto its heels (measured; the change is between
+    /// 0.8 and 0.9). No velocity dependence (guess: no data found for this contact).</summary>
+    internal static readonly Friction Knee = new(1f, 1f);
+
     /// <summary>Bare skin on a dry floor (hands, forearms, neck): skin friction coefficients of about 0.4-1 on dry rough
     /// surfaces (memory: Derler and Gerhardt 2012, Tribol Lett 45:1, review).</summary>
     internal static readonly Friction Skin = new(0.8f, 0.6f);
