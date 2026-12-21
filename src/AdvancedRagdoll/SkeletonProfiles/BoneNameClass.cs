@@ -8,7 +8,7 @@ using System.Collections.Immutable;
 namespace AdvancedRagdoll.SkeletonProfiles;
 
 /// <summary>How a <see cref="BoneNamePattern"/> compares a bone name. Every comparison is ordinal.</summary>
-public enum BoneNameMatch
+internal enum BoneNameMatch
 {
     /// <summary>The whole name equals the text.</summary>
     Exact,
@@ -19,7 +19,7 @@ public enum BoneNameMatch
 }
 
 /// <summary>One test on a bone name.</summary>
-public readonly record struct BoneNamePattern(BoneNameMatch Match, string Text)
+internal readonly record struct BoneNamePattern(BoneNameMatch Match, string Text)
 {
     public bool Matches(string name) => Match switch
     {
@@ -33,7 +33,7 @@ public readonly record struct BoneNamePattern(BoneNameMatch Match, string Text)
 /// A set of bone names a profile groups together ("the hand bones", "cloth bones"), as a list of
 /// patterns: a name belongs to the class when any pattern matches it. Immutable.
 /// </summary>
-public sealed class BoneNameClass
+internal sealed class BoneNameClass
 {
     private readonly BoneNamePattern[] patterns;
 
@@ -76,10 +76,10 @@ public sealed class BoneNameClass
 }
 
 /// <summary>One entry of an ordered rule list: the first rule whose class matches a name gives its value.</summary>
-public readonly record struct BoneRule<T>(BoneNameClass Class, T Value);
+internal readonly record struct BoneRule<T>(BoneNameClass Class, T Value);
 
 /// <summary>Helpers for ordered rule lists.</summary>
-public static class BoneRules
+internal static class BoneRules
 {
     /// <summary>The value of the first rule whose class matches <paramref name="name"/>.</summary>
     public static bool TryFirst<T>(ImmutableArray<BoneRule<T>> rules, string name, out T value)

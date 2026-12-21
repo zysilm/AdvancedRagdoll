@@ -112,6 +112,22 @@ public unsafe partial class Ragdoll
             return null;
         }
 
+        /// <summary>The bone whose body stands for the knee of one leg: the short knee segment when it has a body, else the
+        /// lower leg.</summary>
+        internal string KneeBody(bool left)
+        {
+            var knee = Profile.Landmarks.Shin.For(left);
+            return FindBodyHandle(knee).HasValue ? knee : Profile.Landmarks.Calf.For(left);
+        }
+
+        /// <summary>The bone whose body is the lower leg (knee to ankle) of one leg: the long lower-leg segment when it has a
+        /// body, else the short knee segment.</summary>
+        internal string LowerLeg(bool left)
+        {
+            var lowerLeg = Profile.Landmarks.Calf.For(left);
+            return FindBodyHandle(lowerLeg).HasValue ? lowerLeg : Profile.Landmarks.Shin.For(left);
+        }
+
         // a6-4
         // True once BEPU has put the complete ragdoll constraint island to sleep. The engine owns
         // the decision; no independent ground test or forced velocity zeroing is layered on top.

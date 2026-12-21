@@ -16,87 +16,92 @@ namespace AdvancedRagdoll.SkeletonProfiles;
 /// "the pelvis", "the hand bones", "the left thigh" instead of naming bones itself
 /// (docs/ARCHITECTURE.md §3).
 ///
-/// A host provides a profile for the skeletons it knows (the plugin ships its own humanoid profile).
-/// <see cref="Auto"/> stands for the rig generated from a skeleton's own topology, used when the
-/// profile's <see cref="SignatureBones"/> are not all present.
+/// The tables are not public: a host gets a profile from <see cref="Auto"/>, which stands for the rig generated from a
+/// skeleton's own topology (also used when a profile's signature bones are not all present). Every table has a
+/// default (empty, or none), so a profile sets only what it has.
 /// </summary>
 public sealed class SkeletonProfile
 {
-    public required string Name { get; init; }
+    // The class tuning of a hand-made humanoid profile; before the profiles below that read it.
+    internal static readonly SkeletonClassConstants HumanoidClassConstants =
+        new(MaxLinearVelocity: 18f, MaxAngularVelocity: 14f, MinSolverIterations: 0);
 
-    /// <summary>True for the generated rig (<see cref="Auto"/>): bodies come from the skeleton's topology, not from <see cref="BoneDefinitions"/>.</summary>
+    /// <summary>The profile's name, for logs.</summary>
+    public string Name { get; internal init; } = "";
+
+    /// <summary>True for the generated rig (<see cref="Auto"/>): its bodies come from the skeleton's own topology.</summary>
     public bool IsAuto { get; internal init; }
 
     /// <summary>The character's forward axis in skeleton space.</summary>
-    public required Vector3 Forward { get; init; }
+    internal Vector3 Forward { get; init; } = Vector3.UnitZ;
 
     /// <summary>Bones every skeleton of this kind has. All present: this profile fits; otherwise the generated rig is used.</summary>
-    public required ImmutableArray<string> SignatureBones { get; init; }
+    internal ImmutableArray<string> SignatureBones { get; init; } = ImmutableArray<string>.Empty;
 
-    public required SkeletonLandmarks Landmarks { get; init; }
-    public required SkeletonBoneClasses Classes { get; init; }
+    internal SkeletonLandmarks Landmarks { get; init; } = SkeletonLandmarks.Empty;
+    internal SkeletonBoneClasses Classes { get; init; } = SkeletonBoneClasses.None;
 
     /// <summary>
     /// Suffixes that mark a bone's side: the left one first, then the right one. Stripped (in this
     /// order) to look a bone up in the side-free tables.
     /// </summary>
-    public required ImmutableArray<string> SideSuffixes { get; init; }
+    internal ImmutableArray<string> SideSuffixes { get; init; } = ImmutableArray<string>.Empty;
 
     /// <summary>Anatomical role by bone name: the first matching rule wins.</summary>
-    public required ImmutableArray<BoneRule<SkeletonBoneRole>> RoleRules { get; init; }
+    internal ImmutableArray<BoneRule<SkeletonBoneRole>> RoleRules { get; init; } = ImmutableArray<BoneRule<SkeletonBoneRole>>.Empty;
 
     /// <summary>The bodies, in build order, with their default shapes, masses and joints.</summary>
-    public required ImmutableArray<SkeletonBoneDefinition> BoneDefinitions { get; init; }
+    internal ImmutableArray<SkeletonBoneDefinition> BoneDefinitions { get; init; } = ImmutableArray<SkeletonBoneDefinition>.Empty;
 
     /// <summary>Range of motion per side-stripped bone name.</summary>
-    public required ImmutableDictionary<string, JointRom> RangeOfMotion { get; init; }
+    internal ImmutableDictionary<string, JointRom> RangeOfMotion { get; init; } = ImmutableDictionary<string, JointRom>.Empty;
 
-    public required SkeletonMassBudget MassBudget { get; init; }
+    internal SkeletonMassBudget MassBudget { get; init; } = SkeletonMassBudget.Empty;
 
     /// <summary>Hinges whose axis is taken from the reference pose.</summary>
-    public required ImmutableArray<HingeFrameTarget> HingeFrameTargets { get; init; }
+    internal ImmutableArray<HingeFrameTarget> HingeFrameTargets { get; init; } = ImmutableArray<HingeFrameTarget>.Empty;
 
     /// <summary>Segments whose collision volume is fitted to the body mesh.</summary>
     internal ImmutableArray<StructuralMeshFitter.Target> FitTargets { get; init; } = ImmutableArray<StructuralMeshFitter.Target>.Empty;
 
     /// <summary>Left/right pairs of fitted segments that must agree.</summary>
-    public ImmutableArray<(string Left, string Right)> FitPairs { get; init; } = ImmutableArray<(string Left, string Right)>.Empty;
+    internal ImmutableArray<(string Left, string Right)> FitPairs { get; init; } = ImmutableArray<(string Left, string Right)>.Empty;
 
     /// <summary>Density relative to water by bone name: the first matching rule wins; 1 otherwise.</summary>
-    public required ImmutableArray<BoneRule<float>> BuoyancyDensities { get; init; }
+    internal ImmutableArray<BoneRule<float>> BuoyancyDensities { get; init; } = ImmutableArray<BoneRule<float>>.Empty;
 
     /// <summary>Places walkers aim for on a lying body.</summary>
-    public required ImmutableArray<StompLandmark> StompLandmarks { get; init; }
+    internal ImmutableArray<StompLandmark> StompLandmarks { get; init; } = ImmutableArray<StompLandmark>.Empty;
 
     /// <summary>Bones that arrive when the body lands (the rest follows through).</summary>
-    public required ImmutableArray<string> ImpactTorsoBones { get; init; }
+    internal ImmutableArray<string> ImpactTorsoBones { get; init; } = ImmutableArray<string>.Empty;
 
     /// <summary>Bones whose joints are released on landing so the limbs follow through.</summary>
-    public required ImmutableArray<string> ImpactFollowThroughBones { get; init; }
+    internal ImmutableArray<string> ImpactFollowThroughBones { get; init; } = ImmutableArray<string>.Empty;
 
     /// <summary>The spine bones a standing support holds upright.</summary>
-    public required ImmutableArray<string> StandingSupportSpine { get; init; }
+    internal ImmutableArray<string> StandingSupportSpine { get; init; } = ImmutableArray<string>.Empty;
 
     /// <summary>Which bone of another character's skeleton is the one it attacks with (light collision).</summary>
-    public required BoneScoreTable LightCollisionAttackScores { get; init; }
+    internal BoneScoreTable LightCollisionAttackScores { get; init; } = BoneScoreTable.Empty;
 
     /// <summary>Which bone of another character's skeleton its light collision body follows.</summary>
-    public required BoneScoreTable LightCollisionFollowScores { get; init; }
+    internal BoneScoreTable LightCollisionFollowScores { get; init; } = BoneScoreTable.Empty;
 
-    public required FaceLandmarkVocabulary FaceLandmarks { get; init; }
-    public required HairBoneNaming HairBones { get; init; }
-    public required DigitNaming Digits { get; init; }
+    internal FaceLandmarkVocabulary FaceLandmarks { get; init; } = FaceLandmarkVocabulary.Empty;
+    internal HairBoneNaming HairBones { get; init; } = HairBoneNaming.None;
+    internal DigitNaming Digits { get; init; } = DigitNaming.None;
 
-    public required SkeletonClassConstants ClassConstants { get; init; }
+    internal SkeletonClassConstants ClassConstants { get; init; } = HumanoidClassConstants;
 
     /// <summary>Parameters of the generated rig; set on <see cref="Auto"/> only.</summary>
-    public GenericRigParameters? GenericRig { get; init; }
+    internal GenericRigParameters? GenericRig { get; init; }
 
     /// <summary>The anatomical role a bone's name gives it; false when no rule matches.</summary>
-    public bool TryGetRole(string name, out SkeletonBoneRole role) => BoneRules.TryFirst(RoleRules, name, out role);
+    internal bool TryGetRole(string name, out SkeletonBoneRole role) => BoneRules.TryFirst(RoleRules, name, out role);
 
     /// <summary>The name without its side suffix, for the side-free tables.</summary>
-    public string StripSide(string name)
+    internal string StripSide(string name)
     {
         foreach (var suffix in SideSuffixes)
             if (name.Length > suffix.Length && name.EndsWith(suffix))
@@ -104,19 +109,18 @@ public sealed class SkeletonProfile
         return name;
     }
 
-    public bool TryGetRangeOfMotion(string boneName, out JointRom rom)
+    internal bool TryGetRangeOfMotion(string boneName, out JointRom rom)
         => RangeOfMotion.TryGetValue(StripSide(boneName), out rom);
 
     /// <summary>Density of a body part relative to water.</summary>
-    public float BuoyancyDensity(string boneName)
+    internal float BuoyancyDensity(string boneName)
     {
         if (string.IsNullOrEmpty(boneName)) return 1f;
         return BoneRules.TryFirst(BuoyancyDensities, boneName, out var density) ? density : 1.0f;
     }
 
     /// <summary>
-    /// The generated rig: no named bones, the bodies come from the skeleton's own topology
-    /// (<c>Ragdoll.BuildGenericSkeletonDefs</c>) with these parameters, and its class tuning.
+    /// The generated rig: no named bones; the bodies come from the skeleton's own topology.
     /// </summary>
     public static SkeletonProfile Auto() => AutoProfile;
 
@@ -129,8 +133,8 @@ public sealed class SkeletonProfile
         Landmarks = new SkeletonLandmarks
         {
             Pelvis = "", BellyFollow = "", LowerSpine = "", MidSpine = "", Chest = "", Neck = "", Head = "",
-            Breast = default, Clavicle = default, UpperArm = default, Forearm = default, Hand = default,
-            ArmpitHelper = default, Thigh = default, Shin = default, Calf = default, Foot = default, Toes = default,
+            Clavicle = default, UpperArm = default, Forearm = default, Hand = default,
+            Thigh = default, Shin = default, Calf = default, Foot = default, Toes = default,
         },
         Classes = new SkeletonBoneClasses
         {

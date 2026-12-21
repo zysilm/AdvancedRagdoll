@@ -751,7 +751,7 @@ public unsafe partial class Ragdoll
             {
                 ctx.Profile.Landmarks.Toes.For(left),
                 ctx.Profile.Landmarks.Foot.For(left),
-                ctx.Profile.Landmarks.Calf.For(left),
+                ctx.LowerLeg(left),
             };
 
             var found = false;
@@ -890,8 +890,8 @@ public unsafe partial class Ragdoll
             stanceWidth = MathF.Abs(Vector3.Dot(rightSupport - leftSupport, rightAxis));
 
             var landmarks = ctx.Profile.Landmarks;
-            leftKneeAngle = MeasureLegBendAngle(ctx, landmarks.Thigh.Left, landmarks.Shin.Left, landmarks.Foot.Left, out leftKnee);
-            rightKneeAngle = MeasureLegBendAngle(ctx, landmarks.Thigh.Right, landmarks.Shin.Right, landmarks.Foot.Right, out rightKnee);
+            leftKneeAngle = MeasureLegBendAngle(ctx, landmarks.Thigh.Left, ctx.KneeBody(true), landmarks.Foot.Left, out leftKnee);
+            rightKneeAngle = MeasureLegBendAngle(ctx, landmarks.Thigh.Right, ctx.KneeBody(false), landmarks.Foot.Right, out rightKnee);
             return leftKneeAngle >= 0f && rightKneeAngle >= 0f;
         }
 
@@ -899,8 +899,8 @@ public unsafe partial class Ragdoll
         {
             var simulation = ctx.Simulation;
             if (simulation == null) return;
-            var leftHandle = ctx.FindBodyHandle(ctx.Profile.Landmarks.Shin.Left);
-            var rightHandle = ctx.FindBodyHandle(ctx.Profile.Landmarks.Shin.Right);
+            var leftHandle = ctx.FindBodyHandle(ctx.KneeBody(true));
+            var rightHandle = ctx.FindBodyHandle(ctx.KneeBody(false));
             if (!leftHandle.HasValue || !rightHandle.HasValue) return;
 
             var lateral = FlatNormalize(entryRight, Vector3.UnitX);

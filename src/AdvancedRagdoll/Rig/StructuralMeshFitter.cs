@@ -147,6 +147,29 @@ internal static class StructuralMeshFitter
     }
 
     /// <summary>
+    /// <see cref="SectionRotation(Vector3, Quaternion)"/> with Z taken from <paramref name="sectionAxis"/> (in the bone's own
+    /// axes) instead of the bone's Z; null is exactly that function.
+    /// </summary>
+    public static Quaternion SectionRotation(Vector3 segmentDirection, Quaternion boneRotation, Vector3? sectionAxis)
+    {
+        if (sectionAxis is not { } axis)
+            return SectionRotation(segmentDirection, boneRotation);
+        var y = NormalizeOrFallback(segmentDirection, Vector3.UnitY);
+        var z = ProjectOntoPlane(Vector3.Transform(axis, boneRotation), y);
+        if (z.LengthSquared() < 1e-5f)
+            return SectionRotation(segmentDirection, boneRotation);
+        z = NormalizeOrFallback(z, Vector3.UnitZ);
+        var x = NormalizeOrFallback(Vector3.Cross(y, z), Vector3.UnitX);
+        z = NormalizeOrFallback(Vector3.Cross(x, y), z);
+        var m = new Matrix4x4(
+            x.X, x.Y, x.Z, 0,
+            y.X, y.Y, y.Z, 0,
+            z.X, z.Y, z.Z, 0,
+            0, 0, 0, 1);
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
+    }
+
+    /// <summary>
     /// The frame a body is measured and later simulated in: Y along the segment, Z the bone's own Z
     /// projected off it. The ragdoll builds its body rotations with the same function, so what is
     /// measured here in the reference pose holds in any pose.

@@ -56,6 +56,9 @@ public unsafe partial class Ragdoll
     private static Quaternion CreateCapsuleRotation(Vector3 segmentDir, Quaternion boneWorldRot)
         => StructuralMeshFitter.SectionRotation(segmentDir, boneWorldRot);
 
+    private static Quaternion CreateCapsuleRotation(Vector3 segmentDir, Quaternion boneWorldRot, Vector3? sectionAxis)
+        => StructuralMeshFitter.SectionRotation(segmentDir, boneWorldRot, sectionAxis);
+
     /// <summary>
     /// Build a quaternion encoding an orthonormal basis for TwistLimit.
     /// Z axis = twist measurement axis, X axis = 0° reference direction (orthogonalized).

@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Numerics;
 
 namespace AdvancedRagdoll.SkeletonProfiles;
 
@@ -11,68 +12,102 @@ namespace AdvancedRagdoll.SkeletonProfiles;
 /// The anatomical role of a bone (the ragdoll's bone definitions use it too: stage A4 merged the controller's
 /// identical AnatomicalRole into it, same members and values).
 /// </summary>
-public enum SkeletonBoneRole { Auto, Generic, Pelvis, Spine, Head, Shoulder, Elbow, Hand, Hip, Knee, Ankle, Foot, Cloth, SoftBody, Weapon }
+internal enum SkeletonBoneRole { Auto, Generic, Pelvis, Spine, Head, Shoulder, Elbow, Hand, Hip, Knee, Ankle, Foot, Cloth, SoftBody, Weapon }
+
+/// <summary>The joint that links a body to its parent body.</summary>
+internal enum JointKind
+{
+    /// <summary>A ball joint: swing in a cone and twist about the bone.</summary>
+    Ball,
+    /// <summary>A hinge: one bending axis.</summary>
+    Hinge,
+}
+
+/// <summary>The collision volume of a body as a bone definition gives it.</summary>
+internal enum BodyShape
+{
+    /// <summary>A capsule along the bone.</summary>
+    Capsule,
+    /// <summary>A box along the bone.</summary>
+    Box,
+}
 
 /// <summary>A bone that exists once per side; <see cref="Root"/> is its name without the side.</summary>
-public readonly record struct SidedBone(string Root, string Left, string Right)
+internal readonly record struct SidedBone(string Root, string Left, string Right)
 {
     public string For(bool left) => left ? Left : Right;
+
+    /// <summary>No bone: every name empty.</summary>
+    public static SidedBone None { get; } = new("", "", "");
 }
 
 /// <summary>Named anatomical landmarks: which bone of the skeleton plays which part.</summary>
-public sealed record SkeletonLandmarks
+internal sealed record SkeletonLandmarks
 {
     public required string Pelvis { get; init; }
-    /// <summary>A helper bone at the belly that must follow the pelvis (otherwise the mesh tears).</summary>
-    public required string BellyFollow { get; init; }
+    /// <summary>A helper bone at the belly that must follow the pelvis (otherwise the mesh tears); empty for none.</summary>
+    public string BellyFollow { get; init; } = "";
     public required string LowerSpine { get; init; }
     public required string MidSpine { get; init; }
     public required string Chest { get; init; }
     public required string Neck { get; init; }
     public required string Head { get; init; }
-    public required SidedBone Breast { get; init; }
     public required SidedBone Clavicle { get; init; }
     public required SidedBone UpperArm { get; init; }
     public required SidedBone Forearm { get; init; }
     public required SidedBone Hand { get; init; }
-    /// <summary>A helper bone at the armpit.</summary>
-    public required SidedBone ArmpitHelper { get; init; }
     public required SidedBone Thigh { get; init; }
-    /// <summary>The upper knee-region bone (a short stub below the knee).</summary>
-    public required SidedBone Shin { get; init; }
+    /// <summary>The upper knee-region bone (a short stub below the knee); empty names for a lower leg of one segment.</summary>
+    public SidedBone Shin { get; init; } = SidedBone.None;
     /// <summary>The lower knee-region bone (most of the knee-to-ankle span).</summary>
     public required SidedBone Calf { get; init; }
     public required SidedBone Foot { get; init; }
     public required SidedBone Toes { get; init; }
+
+    /// <summary>No bones (every name empty).</summary>
+    public static SkeletonLandmarks Empty { get; } = new()
+    {
+        Pelvis = "", LowerSpine = "", MidSpine = "", Chest = "", Neck = "", Head = "",
+        Clavicle = SidedBone.None, UpperArm = SidedBone.None, Forearm = SidedBone.None, Hand = SidedBone.None,
+        Thigh = SidedBone.None, Calf = SidedBone.None, Foot = SidedBone.None, Toes = SidedBone.None,
+    };
 }
 
 /// <summary>Named groups of bone names, each a <see cref="BoneNameClass"/>.</summary>
-public sealed record SkeletonBoneClasses
+internal sealed record SkeletonBoneClasses
 {
-    public required BoneNameClass Cloth { get; init; }
+    public BoneNameClass Cloth { get; init; } = BoneNameClass.None;
     /// <summary>Soft-tissue bones excluded from walking surfaces and some collision (no trailing separator).</summary>
-    public required BoneNameClass SoftTissue { get; init; }
-    public required BoneNameClass Weapon { get; init; }
+    public BoneNameClass SoftTissue { get; init; } = BoneNameClass.None;
+    public BoneNameClass Weapon { get; init; } = BoneNameClass.None;
     public required BoneNameClass Clavicle { get; init; }
     public required BoneNameClass UpperArm { get; init; }
     public required BoneNameClass Forearm { get; init; }
     public required BoneNameClass Hand { get; init; }
     public required BoneNameClass Thigh { get; init; }
-    public required BoneNameClass Shin { get; init; }
+    public BoneNameClass Shin { get; init; } = BoneNameClass.None;
     public required BoneNameClass Calf { get; init; }
     public required BoneNameClass Foot { get; init; }
     public required BoneNameClass Toe { get; init; }
     /// <summary>Side-stripped names of the long limb segments whose inertia is corrected about the long axis.</summary>
     public required BoneNameClass LongLimbRoots { get; init; }
     /// <summary>Bones the live hair collides with.</summary>
-    public required BoneNameClass HairContact { get; init; }
+    public BoneNameClass HairContact { get; init; } = BoneNameClass.None;
+
+    /// <summary>No classes.</summary>
+    public static SkeletonBoneClasses None { get; } = new()
+    {
+        Clavicle = BoneNameClass.None, UpperArm = BoneNameClass.None, Forearm = BoneNameClass.None,
+        Hand = BoneNameClass.None, Thigh = BoneNameClass.None, Calf = BoneNameClass.None, Foot = BoneNameClass.None,
+        Toe = BoneNameClass.None, LongLimbRoots = BoneNameClass.None,
+    };
 }
 
 /// <summary>
-/// A bone definition as the profile authors it. The same fields, with the same defaults, as the
-/// plugin's per-bone configuration record, which is built from it field by field.
+/// A bone definition as the profile authors it. The same fields, with the same defaults, as the per-bone
+/// configuration record, which is built from it field by field (the joint, role and shape as their numbers).
 /// </summary>
-public sealed record SkeletonBoneDefinition
+internal sealed record SkeletonBoneDefinition
 {
     public string Name { get; init; } = "";
     public string? SkeletonParent { get; init; }
@@ -89,14 +124,20 @@ public sealed record SkeletonBoneDefinition
     public float? HingeRestSpringFreq { get; init; }
     /// <summary>The torque budget of the knee's passive rest; null or 0 means the default. Knees only.</summary>
     public float? HingeRestMaxForce { get; init; }
-    public int JointType { get; init; }
+    /// <summary>The joint to the parent body; hinges are also forced on the knee, calf, forearm and toe bones.</summary>
+    public JointKind Joint { get; init; }
     public float TwistMinAngle { get; init; }
     public float TwistMaxAngle { get; init; }
-    public int AnatomicalRole { get; init; }
-    public int ColliderShape { get; init; }
+    public SkeletonBoneRole AnatomicalRole { get; init; }
+    /// <summary>The collision volume; the hand, foot, shin, calf, forearm and upper-arm bones become boxes when they give
+    /// a capsule and no box sizes.</summary>
+    public BodyShape Shape { get; init; }
     public float BoxHalfExtentX { get; init; }
     public float BoxHalfExtentY { get; init; }
     public float BoxHalfExtentZ { get; init; }
+    /// <summary>The direction, in the bone's own axes, that the body's cross-section Z axis (the box's Z half-size, a
+    /// hand's palm normal) is taken from; null: the bone's own Z axis.</summary>
+    public Vector3? SectionAxis { get; init; }
     /// <summary>Half the limb's thickness as a share of its bone's length in the skeleton's reference pose. Above 0 the
     /// ragdoll's body reaches from this joint to the next one and is at least this thick (the sizes above stay the least
     /// it has, and what other uses of the definition read); 0: the sizes above, as they are.</summary>
@@ -110,7 +151,7 @@ public sealed record SkeletonBoneDefinition
 }
 
 /// <summary>Per-degree-of-freedom range of motion of one joint, in radians.</summary>
-public readonly struct JointRom
+internal readonly struct JointRom
 {
     public readonly float FlexionMax;    // forward bend / dorsiflexion (rad, >=0)  [swing]
     public readonly float ExtensionMax;  // backward bend / plantarflex / hyperext (rad, >=0)
@@ -132,7 +173,7 @@ public readonly struct JointRom
 }
 
 /// <summary>Anthropometric mass budget: shares of the total body mass.</summary>
-public sealed record SkeletonMassBudget
+internal sealed record SkeletonMassBudget
 {
     /// <summary>Share of the body mass per side-stripped bone name (per side for sided bones).</summary>
     public required ImmutableDictionary<string, float> Fractions { get; init; }
@@ -148,19 +189,31 @@ public sealed record SkeletonMassBudget
     public required float FootGroupFraction { get; init; }
     public required float FootShare { get; init; }
     public required float ToesShare { get; init; }
+    /// <summary>The body mass the shares are taken of, in kg (default: the library's body mass, RagdollTuning.BodyMass; the
+    /// profile types are compiled on their own by tests, so the number is written here).</summary>
+    public float TotalMass { get; init; } = 70f;
+
+    /// <summary>No budget: every share 0.</summary>
+    public static SkeletonMassBudget Empty { get; } = new()
+    {
+        Fractions = ImmutableDictionary<string, float>.Empty,
+        ProximalFingers = ImmutableArray<SidedBone>.Empty,
+        HandGroupFraction = 0f, PalmShare = 0f, FingersShare = 0f,
+        FootGroupFraction = 0f, FootShare = 0f, ToesShare = 0f,
+    };
 }
 
 /// <summary>A hinge whose frame is taken from the reference pose: the bone, the segment above and below.</summary>
-public readonly record struct HingeFrameTarget(string Bone, string Parent, string Child);
+internal readonly record struct HingeFrameTarget(string Bone, string Parent, string Child);
 
 /// <summary>A place on a lying body that walkers aim for, with its label, selection weight and wander radius.</summary>
-public readonly record struct StompLandmark(string Bone, string Label, float Weight, float WanderRadius);
+internal readonly record struct StompLandmark(string Bone, string Label, float Weight, float WanderRadius);
 
 /// <summary>
 /// Scores bone names by ordered tiers of name fragments: the name is lower-cased, and the first tier
 /// with a fragment in it gives the score; 0 when none does.
 /// </summary>
-public sealed class BoneScoreTable
+internal sealed class BoneScoreTable
 {
     public BoneScoreTable(ImmutableArray<BoneRule<int>> tiers) => Tiers = tiers;
 
@@ -176,7 +229,7 @@ public sealed class BoneScoreTable
 }
 
 /// <summary>The words face bones are named with, to classify them as eye, nose or mouth landmarks.</summary>
-public sealed record FaceLandmarkVocabulary
+internal sealed record FaceLandmarkVocabulary
 {
     /// <summary>Bones never used (ears).</summary>
     public required ImmutableArray<string> Excluded { get; init; }
@@ -237,7 +290,7 @@ public sealed record FaceLandmarkVocabulary
 }
 
 /// <summary>How hair bones are named: a plain prefix, or a numbered prefix (a digit or a marker after it).</summary>
-public sealed record HairBoneNaming(string Prefix, string NumberedPrefix, string NumberedMarker)
+internal sealed record HairBoneNaming(string Prefix, string NumberedPrefix, string NumberedMarker)
 {
     public static HairBoneNaming None { get; } = new("\0", "\0", "\0");
 
@@ -251,7 +304,7 @@ public sealed record HairBoneNaming(string Prefix, string NumberedPrefix, string
 /// How finger and toe bones are named: '_'-separated segments, one of which is a digit token, or a
 /// limb token followed by a toe-cluster token or a digit token.
 /// </summary>
-public sealed record DigitNaming
+internal sealed record DigitNaming
 {
     public required ImmutableHashSet<string> DigitTokens { get; init; }
     public required string FootToken { get; init; }
@@ -280,10 +333,10 @@ public sealed record DigitNaming
 }
 
 /// <summary>Tuning that differs between classes of skeleton (hand-tuned profile or generated rig).</summary>
-public sealed record SkeletonClassConstants(float MaxLinearVelocity, float MaxAngularVelocity, int MinSolverIterations);
+internal sealed record SkeletonClassConstants(float MaxLinearVelocity, float MaxAngularVelocity, int MinSolverIterations);
 
 /// <summary>Parameters of the generic rig generated from a skeleton's own topology.</summary>
-public sealed record GenericRigParameters
+internal sealed record GenericRigParameters
 {
     /// <summary>Upper bound of the minimum segment length for a body (big skeletons).</summary>
     public required float MinSegmentCap { get; init; }

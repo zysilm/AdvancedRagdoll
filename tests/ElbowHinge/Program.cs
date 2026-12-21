@@ -210,10 +210,10 @@ static void PoseElbow(SyntheticSkeleton skeleton, string side, float bendDegrees
 static SkeletonProfile WithElbowHingeFrames(SkeletonProfile source)
 {
     var copy = (SkeletonProfile)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SkeletonProfile));
-    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public))
+    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         if (property.CanWrite)
             property.SetValue(copy, property.GetValue(source));
-    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.HingeFrameTargets))!.SetValue(copy, ImmutableArray.Create(
+    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.HingeFrameTargets), BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(copy, ImmutableArray.Create(
         new HingeFrameTarget("arm_b_l", "arm_a_l", "hand_l"),
         new HingeFrameTarget("arm_b_r", "arm_a_r", "hand_r")));
     return copy;

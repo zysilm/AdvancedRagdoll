@@ -34,6 +34,7 @@ internal class RagdollBoneConfig
     public float BoxHalfExtentX { get; set; }
     public float BoxHalfExtentY { get; set; }
     public float BoxHalfExtentZ { get; set; }
+    public System.Numerics.Vector3? SectionAxis { get; set; } // see SkeletonBoneDefinition.SectionAxis
     public float LimbThickness { get; set; } // see SkeletonBoneDefinition.LimbThickness
     public string? Description { get; set; }      // human-readable label for UI
     // Soft body spring settings (for breast/jiggle bones). Split: stiff translation (the socket
