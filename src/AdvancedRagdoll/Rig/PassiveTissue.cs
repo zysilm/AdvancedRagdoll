@@ -40,6 +40,71 @@ internal static class PassiveTissue
         return float.IsFinite(j) ? j : 0;
     }
 
+    // === The moment as a spring in the solver ======================================================================
+
+    /// <summary>A spring in the solver (a servo's or a soft limit's): its zero <see cref="Target"/> on the coordinate,
+    /// its frequency (Hz) and damping ratio, which BEPU takes relative to the constraint's effective mass, and the most
+    /// moment it may give (N*m; infinite for a linear spring).</summary>
+    internal readonly record struct Spring(float Target, float Frequency, float DampingRatio, float MaximumForce)
+    {
+        /// <summary>No spring: the constraint is to stay open.</summary>
+        internal bool Open => !(Frequency > 0) || !(MaximumForce > 0);
+    }
+
+    /// <summary>
+    /// A passive moment linearised where the joint is, as a spring the solver applies: at the coordinate's value
+    /// <paramref name="q"/> the moment is <paramref name="moment"/> (positive towards a larger q) and falls with q at the
+    /// local stiffness <paramref name="stiffness"/> (-dM/dq, N*m/rad); the tissue's viscosity is
+    /// <paramref name="damping"/> (N*m*s/rad); 1/I is the coordinate's inverse moment of inertia (both bodies).
+    /// <para>
+    /// The spring's zero lies at q + M/K, so it gives M now and follows the curve's slope as the joint moves within the
+    /// step; its frequency is sqrt(K/I) / 2pi and its damping ratio d / (2 sqrt(K I)), so stiffness and viscosity are the
+    /// tissue's in N*m/rad and N*m*s/rad at any step length. Above <paramref name="maxFrequency"/> the stiffness is cut
+    /// to that frequency's and the zero moved so that the moment now stays M. A coordinate where the curve has no slope
+    /// (held at a value past the range the curves were fitted on) gets the constant moment: a spring whose zero lies
+    /// one radian away, capped at |M|.
+    /// </para>
+    /// <para>
+    /// In the solver the moment is part of the same solve as gravity, the contacts and the joints, spread over its
+    /// substeps and warm-started: a joint held still by the ground has a constant spring force that the contacts carry,
+    /// and the bodies can come to rest and sleep. Applied as an impulse before the solve (Impulse) the same moment put
+    /// one to five radians per second on the light segments every step, which the constraints took out again within the
+    /// step, leaving them shaking (measured on the replay recordings).
+    /// </para>
+    /// </summary>
+    internal static Spring Linearise(float q, float moment, float stiffness, float damping, float inverseMoment,
+        float maxFrequency)
+    {
+        if (!(inverseMoment > 0) || !float.IsFinite(q) || !float.IsFinite(moment) || !(maxFrequency > 0)) return default;
+        var d = MathF.Max(0, damping);
+        if (!(stiffness > 0) || !float.IsFinite(stiffness))
+        {
+            if (moment == 0) return default;
+            // The constant moment: the spring saturates at it everywhere within a radian.
+            var k0 = MathF.Abs(moment) / ConstantMomentReach * 10;
+            var w0 = MathF.Min(MathF.Sqrt(k0 * inverseMoment), 2 * MathF.PI * maxFrequency);
+            return new(q + MathF.Sign(moment) * ConstantMomentReach, w0 / (2 * MathF.PI), d * inverseMoment / (2 * w0),
+                MathF.Abs(moment));
+        }
+        var w = MathF.Sqrt(stiffness * inverseMoment);
+        var k = stiffness;
+        if (w > 2 * MathF.PI * maxFrequency)
+        {
+            w = 2 * MathF.PI * maxFrequency;
+            k = w * w / inverseMoment;
+        }
+        // c = 2 zeta w I, so zeta = c (1/I) / (2 w).
+        return new(q + moment / k, w / (2 * MathF.PI), d * inverseMoment / (2 * w), float.MaxValue);
+    }
+
+    /// <summary>How far (rad) the zero of a constant-moment spring lies from the joint: it stays saturated over a
+    /// step's motion.</summary>
+    private const float ConstantMomentReach = 1f;
+
+    /// <summary>The highest spring frequency (Hz) the passive moments get: the spine's (Ragdoll.Torso.cs), well inside
+    /// what the solver's 16 substeps at 60 steps a second hold.</summary>
+    internal const float MaxFrequency = 120f;
+
 
     // === Two-joint tendon ==========================================================================================
 

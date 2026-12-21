@@ -165,6 +165,34 @@ Require(PassiveTissue.Impulse(5, 1e6f, 0, 0, 1e4f, 1f / 60) * 1e4f < 1, "very st
 }
 
 
+Console.WriteLine("The moment as a spring in the solver (PassiveTissue.Linearise):");
+{
+    // Knee at 30 degrees on 0.25 kg*m^2 with the leg's viscosity.
+    var q = 30 * MathF.PI / 180;
+    var c = M(0, 30, 0);
+    var s = PassiveTissue.Linearise(q, c.Knee, c.KneeStiffness, viscosity, 1 / inertia, PassiveTissue.MaxFrequency);
+    var k = MathF.Pow(2 * MathF.PI * s.Frequency, 2) * inertia;
+    var moment = k * (s.Target - q);
+    var damping = 2 * s.DampingRatio * (2 * MathF.PI * s.Frequency) * inertia;
+    Console.WriteLine($"  knee 30: curve {c.Knee:F2} N*m, K {c.KneeStiffness:F1}; spring {moment:F2} N*m, K {k:F1}, d {damping:F3} ({s.Frequency:F1} Hz, zeta {s.DampingRatio:F3})");
+    Require(MathF.Abs(moment - c.Knee) < 1e-3f * MathF.Max(1, MathF.Abs(c.Knee)) && Rel(k, c.KneeStiffness) < 1e-3f && Rel(damping, viscosity) < 1e-3f,
+        "the spring gives the curve's moment now, its slope and the tissue's viscosity");
+    Require(s.MaximumForce == float.MaxValue && !s.Open, "a linear spring, uncapped");
+    // The spring's zero is where the linearised curve is zero: a Newton step towards the curve's root.
+    var root = Root(x => M(0, x, 0).Knee, -10, 150) * MathF.PI / 180;
+    Require(MathF.Abs(s.Target - root) < MathF.Abs(q - root), $"its zero ({s.Target * 180 / MathF.PI:F1}) lies nearer the curve's rest ({root * 180 / MathF.PI:F1}) than the joint");
+    // Too stiff for the frequency cap: the stiffness is cut, the moment now kept.
+    var stiff = PassiveTissue.Linearise(0.1f, -50, 1e6f, 0, 1000, PassiveTissue.MaxFrequency);
+    var kc = MathF.Pow(2 * MathF.PI * stiff.Frequency, 2) / 1000;
+    Require(MathF.Abs(stiff.Frequency - PassiveTissue.MaxFrequency) < 1e-2f && MathF.Abs(kc * (stiff.Target - 0.1f) + 50) < 0.05f,
+        $"above {PassiveTissue.MaxFrequency} Hz: capped, the moment kept ({kc * (stiff.Target - 0.1f):F2} N*m)");
+    // No slope (past the fitted range): the constant moment, capped at its size, the zero a radian away.
+    var flat = PassiveTissue.Linearise(0.2f, -12, 0, 0.3f, 4, PassiveTissue.MaxFrequency);
+    Require(flat.MaximumForce == 12 && flat.Target < 0.2f - 0.9f && !flat.Open, "no stiffness: a constant moment, saturated");
+    Require(PassiveTissue.Linearise(0.2f, 0, 0, 0.3f, 4, PassiveTissue.MaxFrequency).Open, "no moment and no stiffness: open");
+    Require(PassiveTissue.Linearise(0.2f, 3, 10, 0.3f, 0, PassiveTissue.MaxFrequency).Open, "no inertia: open");
+}
+
 Console.WriteLine("Pairing:");
 {
     // Two bodies, equal and opposite impulses: the pair's angular momentum is conserved (to float rounding).

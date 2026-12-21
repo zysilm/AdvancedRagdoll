@@ -22,9 +22,15 @@ namespace AdvancedRagdoll;
 //    the reference pose has (the shoulders' reach, axial rotation and forearm: Ragdoll.Shoulder.cs).
 //  - Limits opened to hold the hand-off pose close as a ratchet, only as far as the joint itself has come back.
 //
-// Everything is a pair of equal and opposite angular impulses on the joint's two bodies (the viscosity implicit, the
-// elastic moment as implicit as the step needs to stay stable: PassiveTissue.Impulse), or a constraint description;
-// nothing assigns a pose and no time constant decides anything.
+// Every moment here acts in the solver, as constraint descriptions between the joint's two bodies: the leg curves and
+// the hip's axial rotation as a TwistServo per coordinate, the biceps and the hips' end-range resistance as one-sided
+// soft limits. Each step the curve is linearised where the joint is (PassiveTissue.Linearise): a spring with the
+// curve's local stiffness whose zero lies where the linearised curve is zero, damped by the tissue's viscosity. So the
+// moments share the solve with gravity, the contacts and the joints, a joint the ground holds carries a constant spring
+// force and the body can come to rest and sleep. (As impulses before the solve the same moments put
+// one to five radians per second on the light segments every step, which the constraints took out again, and the body
+// never came to rest.) The hysteresis band is the joint motor's dry friction, rigid below its budget. Nothing assigns a
+// pose and no time constant decides anything.
 public unsafe partial class Ragdoll
 {
     private void StepPassiveJoints(float dt)
@@ -52,14 +58,37 @@ public unsafe partial class Ragdoll
     // The viscous coefficient (N*m*s/rad) and, per joint (hip, knee, ankle), the hysteresis band its joint motor was
     // given (N*m), both already scaled to the leg.
     private readonly record struct LegChain(ModelLink Hip, ModelLink Knee, ModelLink Ankle, Vector3 KneeAxis,
-        Vector3 KneeStraight, float Scale, PassiveLegMoments.Range Range, float Damping, Vector3 Band, HipRotation Rotation);
+        Vector3 KneeStraight, float Scale, PassiveLegMoments.Range Range, float Damping, Vector3 Band, HipRotation Rotation,
+        LegServos Servos);
     // The hip's axial rotation: its anatomical bounds (rad), the bounds opened for the hand-off pose (a ratchet, as the
     // limits'), and the leg's gravity moment, the resistance at a bound.
     private sealed class HipRotation
     {
         public float Min, Max, OpenedMin = float.NaN, OpenedMax = float.NaN, AtLimit;
     }
-    private readonly record struct BicepsPath(ModelLink Shoulder, BodyHandle Forearm, PassiveTissue.Tendon Tendon);
+    // A leg's passive moments in the solver: one TwistServo per joint coordinate (the child is the constraint's body A),
+    // about the joint's axis as the reference pose has it (hip, knee and ankle flexion; the hip's axial rotation about
+    // the femur), its spring set every step from the curve where the joint is (PassiveTissue.Linearise).
+    private sealed class LegServo
+    {
+        public ConstraintHandle Handle;
+        public TwistServo Description;
+        public bool Open = true;
+    }
+    private sealed class LegServos
+    {
+        public readonly LegServo Hip = new(), Knee = new(), Ankle = new(), Rotation = new();
+    }
+    // The biceps as two one-sided soft limits (each only pulls back, as a tendon does): the upper arm's tilt behind
+    // the trunk (on the clavicle) and the elbow's straightening (on the upper arm).
+    private sealed class BicepsStops
+    {
+        public ConstraintHandle Shoulder, Elbow;
+        public SwingLimit ShoulderLimit, ElbowLimit;
+        public bool ShoulderOpen = true, ElbowOpen = true;
+    }
+    private readonly record struct BicepsPath(ModelLink Shoulder, BodyHandle Forearm, PassiveTissue.Tendon Tendon, BicepsStops Stops,
+        float Viscosity);
     private readonly List<LegChain> legChains = new(2);
     private readonly List<BicepsPath> bicepsPaths = new(2);
     private bool passiveTissueReady;
@@ -152,7 +181,15 @@ public unsafe partial class Ragdoll
                     };
                     if (TryGetAnatomicalRom(skeletonProfile, l.Thigh.For(left), out var axialRom) && axialRom.AxialMax > axialRom.AxialMin)
                         (rotation.Min, rotation.Max) = (axialRom.AxialMin, axialRom.AxialMax);
-                    legChains.Add(new(hip, knee, ankle, kneeAxis, straight, scale, range, LegViscosity * scale, band, rotation));
+                    // The servos: flexion about the lateral axis the parent carries (the knee about its own axis, zero along the
+                    // thigh), the axial rotation about the femur, each zero in the reference pose.
+                    var lateral = NormalizeOrFallback(Vector3.Cross(-Vector3.UnitY, NormalizeOrFallback(skeletonProfile.Forward, Vector3.UnitZ)), Vector3.UnitX);
+                    var servos = new LegServos();
+                    AddLegServo(servos.Hip, hip, lateral, hip.Rest);
+                    AddLegServo(servos.Knee, knee, kneeAxis, straight);
+                    AddLegServo(servos.Ankle, ankle, -lateral, ankle.Rest);
+                    AddLegServo(servos.Rotation, hip, hip.Rest, NormalizeOrFallback(skeletonProfile.Forward, Vector3.UnitZ));
+                    legChains.Add(new(hip, knee, ankle, kneeAxis, straight, scale, range, LegViscosity * scale, band, rotation, servos));
                 }
             }
 
@@ -166,7 +203,13 @@ public unsafe partial class Ragdoll
                     ? armRom.ExtensionMax : DefaultShoulderExtension * MathF.PI / 180f;
                 var weight = ChainGravityMoment(l.Forearm.For(left), l.Hand.For(left));
                 var tendon = PassiveTissue.Tendon.Through(BicepsShoulderArm, -BicepsElbowArm, extension, 0, weight);
-                if (tendon.Stiffness > 0) bicepsPaths.Add(new(shoulder, forearm, tendon));
+                if (tendon.Stiffness > 0) {
+                    // The arm's viscosity: the leg's, scaled by the forearm's gravity moment against the leg's (as the
+                    // shoulder's, Ragdoll.Shoulder.cs; an extrapolation, no arm value was at hand).
+                    var leg = ChainGravityMoment(l.Thigh.For(left), l.Shin.For(left), l.Calf.For(left), l.Foot.For(left), l.Toes.For(left));
+                    bicepsPaths.Add(new(shoulder, forearm, tendon, AddBicepsStops(shoulder, forearm),
+                        leg > 0 ? LegViscosity * weight / leg : 0));
+                }
             }
         }
 
@@ -217,29 +260,30 @@ public unsafe partial class Ragdoll
     {
         if (simulation == null || ctx.IsGeneric || PassiveTissueOff || !(dt > 0)) return;
         if (!passiveTissueReady) BuildPassiveTissue();
-        foreach (var leg in legChains) StepLeg(leg, dt);
-        foreach (var arm in bicepsPaths) StepBiceps(arm, dt);
+        foreach (var leg in legChains) StepLeg(leg);
+        foreach (var arm in bicepsPaths) StepBiceps(arm);
     }
 
-    private void StepLeg(in LegChain leg, float dt)
+    private void StepLeg(in LegChain leg)
     {
         var pelvis = simulation!.Bodies.GetBodyReference(leg.Hip.Parent);
         var thigh = simulation.Bodies.GetBodyReference(leg.Hip.Child);
         var shin = simulation.Bodies.GetBodyReference(leg.Knee.Child);
         var foot = simulation.Bodies.GetBodyReference(leg.Ankle.Child);
+        // A sleeping body's constraints keep the springs they had; they are set again when it wakes.
         if (!pelvis.Awake || !thigh.Awake || !shin.Awake || !foot.Awake) return;
 
         // Hip flexion, knee flexion and plantarflexion: each about its parent's lateral axis, as the parent carries it
         // from the reference pose. The weight is how much of the segment lies in the plane the angle is measured in.
-        var hip = SagittalAngle(pelvis, thigh, leg.Hip, 1, out var hipAxis, out var hipWeight);
-        var knee = KneeAngle(thigh, shin, leg, out var kneeAxis, out var kneeWeight);
-        var ankle = SagittalAngle(shin, foot, leg.Ankle, -1, out var ankleAxis, out var ankleWeight);
+        var hip = SagittalAngle(pelvis, thigh, leg.Hip, 1, out _, out var hipWeight);
+        var knee = KneeAngle(thigh, shin, leg, out _, out var kneeWeight);
+        var ankle = SagittalAngle(shin, foot, leg.Ankle, -1, out _, out var ankleWeight);
         var m = PassiveLegMoments.Evaluate(hip, knee, ankle, leg.Range);
-        // The moments and the viscosity act on the part of the segment in the angle's plane.
-        Apply(pelvis, thigh, hipAxis, leg.Scale * m.Hip, leg.Scale * m.HipStiffness, leg.Damping, hipWeight, dt);
-        Apply(thigh, shin, kneeAxis, leg.Scale * m.Knee, leg.Scale * m.KneeStiffness, leg.Damping, kneeWeight, dt);
-        Apply(shin, foot, ankleAxis, leg.Scale * m.Ankle, leg.Scale * m.AnkleStiffness, leg.Damping, ankleWeight, dt);
-        StepHipRotation(pelvis, thigh, leg, dt);
+        // The moments, their stiffness and the viscosity act on the part of the segment in the angle's plane.
+        Drive(leg.Servos.Hip, pelvis, thigh, leg.Scale * m.Hip, leg.Scale * m.HipStiffness, leg.Damping, hipWeight);
+        Drive(leg.Servos.Knee, thigh, shin, leg.Scale * m.Knee, leg.Scale * m.KneeStiffness, leg.Damping, kneeWeight);
+        Drive(leg.Servos.Ankle, shin, foot, leg.Scale * m.Ankle, leg.Scale * m.AnkleStiffness, leg.Damping, ankleWeight);
+        StepHipRotation(pelvis, thigh, leg);
     }
 
     // The hip's axial rotation: the thigh's twist on the pelvis about the femur's reference direction (the swing-twist
@@ -247,8 +291,8 @@ public unsafe partial class Ragdoll
     // never reaches). Its bounds are held by end-range resistance that goes on rising past them (PassiveTissue.Wall),
     // the bounds opened for the hand-off pose closing as a ratchet. The hip has no twist limit under anatomical ranges:
     // its kneecap-facing caps bound the kneecap's sideways lean only, and a kneecap turned to face backwards passes
-    // both.
-    private static void StepHipRotation(BodyReference pelvis, BodyReference thigh, in LegChain leg, float dt)
+    // both. The resistance is the leg's rotation servo, with the leg's viscosity.
+    private void StepHipRotation(BodyReference pelvis, BodyReference thigh, in LegChain leg)
     {
         var parentFrame = Quaternion.Normalize(pelvis.Pose.Orientation * leg.Hip.ParentToModel);
         var childFrame = Quaternion.Normalize(thigh.Pose.Orientation * leg.Hip.ChildToModel);
@@ -271,11 +315,58 @@ public unsafe partial class Ragdoll
 
         var upper = PassiveTissue.Wall(twist, r.OpenedMax, r.AtLimit, PassiveTissue.EndRangeRate);
         var lower = PassiveTissue.Wall(-twist, -r.OpenedMin, r.AtLimit, PassiveTissue.EndRangeRate);
-        var moment = lower.Moment - upper.Moment;
-        if (moment == 0) return;
-        // The twist turns the thigh about the femur's direction as the thigh carries it.
-        var axis = Vector3.Normalize(Vector3.Transform(femur, childFrame));
-        Apply(pelvis, thigh, axis, moment, upper.Stiffness + lower.Stiffness, 0, 1, dt);
+        Drive(leg.Servos.Rotation, pelvis, thigh, lower.Moment - upper.Moment, upper.Stiffness + lower.Stiffness, leg.Damping, 1);
+    }
+
+    // Sets a leg servo's spring from the moment (positive turning the child about the servo's axis the way its angle
+    // grows), its stiffness and the viscosity, times a factor; open without a moment and a stiffness. The servo measures
+    // its twist the other way round (the child turned by +a about the axis reads -a), so the spring is linearised on the
+    // negated twist.
+    private void Drive(LegServo servo, BodyReference parent, BodyReference child, float moment, float stiffness,
+        float damping, float factor)
+    {
+        if (!simulation!.Solver.ConstraintExists(servo.Handle)) return;
+        var d = servo.Description;
+        var parentBasis = parent.Pose.Orientation * d.LocalBasisB;
+        var axis = Vector3.Transform(Vector3.UnitZ, parentBasis);
+        var inverse = (parent.Kinematic ? 0 : InverseMoment(parent, axis)) + (child.Kinematic ? 0 : InverseMoment(child, axis));
+        var spring = factor > 0
+            ? PassiveTissue.Linearise(-JointModel.MeasureTwist(child.Pose.Orientation * d.LocalBasisA, parentBasis),
+                moment * factor, stiffness * factor, damping * factor, inverse, PassiveTissue.MaxFrequency)
+            : default;
+        if (spring.Open)
+        {
+            if (servo.Open) return;
+            d.ServoSettings = new ServoSettings(float.MaxValue, 0, 0);
+            servo.Open = true;
+        }
+        else
+        {
+            d.TargetAngle = -spring.Target;
+            d.SpringSettings = new SpringSettings(spring.Frequency, spring.DampingRatio);
+            d.ServoSettings = new ServoSettings(float.MaxValue, 0, spring.MaximumForce);
+            servo.Open = false;
+        }
+        servo.Description = d;
+        simulation.Solver.ApplyDescription(servo.Handle, d);
+    }
+
+    // A servo about a joint axis given in the model space of the reference pose, with its zero (the basis's X) along a
+    // reference direction: both bodies carry the same model-space basis, so the twist is 0 in the reference pose. Open
+    // until the first step sets it.
+    private void AddLegServo(LegServo servo, in ModelLink link, Vector3 axis, Vector3 reference)
+    {
+        var basis = CreateTwistBasis(axis, reference);
+        servo.Description = new TwistServo
+        {
+            LocalBasisA = Quaternion.Normalize(link.ChildToModel * basis),
+            LocalBasisB = Quaternion.Normalize(link.ParentToModel * basis),
+            TargetAngle = 0,
+            SpringSettings = new SpringSettings(1, 1),
+            ServoSettings = new ServoSettings(float.MaxValue, 0, 0),
+        };
+        servo.Handle = simulation!.Solver.Add(link.Child, link.Parent, servo.Description);
+        servo.Open = true;
     }
 
     // The signed angle, degrees, of the child segment from its reference direction about the parent's lateral axis
@@ -325,7 +416,33 @@ public unsafe partial class Ragdoll
         if (!child.Kinematic) child.ApplyAngularImpulse(axis * j);
     }
 
-    private void StepBiceps(in BicepsPath path, float dt)
+    // The biceps' two soft limits, open until a step sets them: the upper arm (A) against the clavicle's forward
+    // direction (B), whose angle is 90 degrees plus the shoulder's extension, and the forearm (A) against the upper
+    // arm's downward direction reversed (B), whose angle is 180 degrees less the elbow's flexion.
+    private BicepsStops AddBicepsStops(in ModelLink shoulder, BodyHandle forearm)
+    {
+        var stops = new BicepsStops();
+        var forward = NormalizeOrFallback(skeletonProfile.Forward, Vector3.UnitZ);
+        stops.ShoulderLimit = new SwingLimit
+        {
+            AxisLocalA = Vector3.UnitY,
+            AxisLocalB = Vector3.Normalize(Vector3.Transform(forward, shoulder.ParentToModel)),
+            MaximumSwingAngle = MathF.PI,
+            SpringSettings = new SpringSettings(1, 1),
+        };
+        stops.ElbowLimit = new SwingLimit
+        {
+            AxisLocalA = Vector3.UnitY,
+            AxisLocalB = -Vector3.UnitY,
+            MaximumSwingAngle = MathF.PI,
+            SpringSettings = new SpringSettings(1, 1),
+        };
+        stops.Shoulder = simulation!.Solver.Add(shoulder.Child, shoulder.Parent, stops.ShoulderLimit);
+        stops.Elbow = simulation.Solver.Add(forearm, shoulder.Child, stops.ElbowLimit);
+        return stops;
+    }
+
+    private void StepBiceps(in BicepsPath path)
     {
         var clavicle = simulation!.Bodies.GetBodyReference(path.Shoulder.Parent);
         var upper = simulation.Bodies.GetBodyReference(path.Shoulder.Child);
@@ -340,17 +457,47 @@ public unsafe partial class Ragdoll
         var shoulder = MathF.Asin(Math.Clamp(Vector3.Dot(u, back), -1f, 1f));
         var elbow = MathF.Acos(Math.Clamp(Vector3.Dot(u, f), -1f, 1f));
         var t = path.Tendon.Evaluate(shoulder, elbow);
-        if (t.MomentA == 0 && t.MomentB == 0) return;
+        var s = path.Stops;
 
-        // Extension grows about u x back; flexion of the elbow turns the forearm away from the upper arm, about u x f
-        // (straight: about u x forward, the way a hanging forearm bends).
+        // Extension grows about u x back: the tendon's moment there (negative) brings the extension down to the
+        // spring's zero; flexion of the elbow turns the forearm away from the upper arm, about u x f (straight: about
+        // u x forward), where the moment (positive) brings the flexion up to it.
         var shoulderAxis = Vector3.Cross(u, back);
-        if (shoulderAxis.LengthSquared() > 1e-6f)
-            Apply(clavicle, upper, Vector3.Normalize(shoulderAxis), t.MomentA, t.StiffnessA, 0, 1, dt);
+        var shoulderSpring = shoulderAxis.LengthSquared() > 1e-6f
+            ? PassiveTissue.Linearise(shoulder, t.MomentA, t.StiffnessA, path.Viscosity,
+                InverseMoment(clavicle, Vector3.Normalize(shoulderAxis)) + InverseMoment(upper, Vector3.Normalize(shoulderAxis)),
+                PassiveTissue.MaxFrequency)
+            : default;
+        SetStop(s.Shoulder, ref s.ShoulderLimit, ref s.ShoulderOpen, shoulderSpring, t.MomentA < 0, MathF.PI / 2 + shoulderSpring.Target);
         var elbowAxis = Vector3.Cross(u, f);
         if (elbowAxis.LengthSquared() < 0.05f * 0.05f) elbowAxis = Vector3.Cross(u, -back);
-        if (elbowAxis.LengthSquared() > 1e-6f)
-            Apply(upper, forearm, Vector3.Normalize(elbowAxis), t.MomentB, t.StiffnessB, 0, 1, dt);
+        var elbowSpring = elbowAxis.LengthSquared() > 1e-6f
+            ? PassiveTissue.Linearise(elbow, t.MomentB, t.StiffnessB, path.Viscosity,
+                InverseMoment(upper, Vector3.Normalize(elbowAxis)) + InverseMoment(forearm, Vector3.Normalize(elbowAxis)),
+                PassiveTissue.MaxFrequency)
+            : default;
+        SetStop(s.Elbow, ref s.ElbowLimit, ref s.ElbowOpen, elbowSpring, t.MomentB > 0, MathF.PI - elbowSpring.Target);
+    }
+
+    // A one-sided soft limit: closed at the spring's zero when the tissue pulls (and the spring is a linear one), open
+    // otherwise.
+    private void SetStop(ConstraintHandle handle, ref SwingLimit limit, ref bool open, in PassiveTissue.Spring spring,
+        bool pulling, float swing)
+    {
+        if (!simulation!.Solver.ConstraintExists(handle)) return;
+        if (!pulling || spring.Open || spring.MaximumForce != float.MaxValue || !float.IsFinite(swing))
+        {
+            if (open) return;
+            limit.MaximumSwingAngle = MathF.PI;
+            open = true;
+        }
+        else
+        {
+            limit.MaximumSwingAngle = Math.Clamp(swing, 0, MathF.PI);
+            limit.SpringSettings = new SpringSettings(spring.Frequency, spring.DampingRatio);
+            open = false;
+        }
+        simulation.Solver.ApplyDescription(handle, limit);
     }
 
     // === Limits: recovery and end-of-range resistance ================================================================
@@ -366,6 +513,10 @@ public unsafe partial class Ragdoll
             public SwingLimit Limit;
             public float Neutral, Opened, AtLimit, Slack;
             public bool Primary, Resist, Sized;
+            // The end-range resistance as a soft limit beside the hard one (same axes), set every step.
+            public ConstraintHandle Soft;
+            public SwingLimit SoftLimit;
+            public bool HasSoft, SoftOpen = true;
             public BodyHandle Child, Parent;
         }
         private sealed class Twist
@@ -394,14 +545,17 @@ public unsafe partial class Ragdoll
         /// The tissue's hysteresis band as the joint's dry friction: the bone's joint motor (a velocity motor with target 0
         /// and a torque budget, JointFrictionFraction) is given at least <paramref name="budget"/>, and that becomes the
         /// motor as built, so a release (RelaxJoint) and a joint tension come back to it. The motor acts in the solver,
-        /// with gravity and the contacts, on all three axes of the joint.
+        /// with gravity and the contacts, on all three axes of the joint. It is made rigid (softness 0): dry friction holds
+        /// below its budget without creeping. A soft motor (the rig's softness, 0.01) yields at a rate proportional to the
+        /// moment it holds, so an elastic moment inside the band kept the joint creeping instead of at rest (measured on a
+        /// crouched start: at rest after 6.45 s with the soft motor, after 4.28 s with the rigid one).
         /// </summary>
         internal void RaiseMotorBudget(string bone, float budget)
         {
             if (!(budget > 0) || !angularMotorByBone.TryGetValue(bone, out var motor) ||
                 !(budget > motor.Original.Settings.MaximumForce)) return;
             var raised = motor.Original;
-            raised.Settings = new MotorSettings(budget, motor.Original.Settings.Softness);
+            raised.Settings = new MotorSettings(budget, 0);
             angularMotorByBone[bone] = (motor.Handle, raised);
             if (simulation == null || IsRelaxed(bone)) return;
             try { simulation.Solver.ApplyDescription(motor.Handle, TensionedMotor(bone, raised)); }
@@ -483,7 +637,7 @@ public unsafe partial class Ragdoll
                         if (c.Primary) RecordSwingLimit(c.Bone, c.Handle, c.Limit);
                     }
                 }
-                if (c.Resist) ResistEnd(c, child, parent, a, b, angle, dt);
+                if (c.Resist) ResistEnd(c, child, parent, a, b, angle);
                 else if (c.Opened <= c.Neutral) cones.RemoveAt(i);
             }
             for (int i = twists.Count - 1; i >= 0; --i)
@@ -510,7 +664,7 @@ public unsafe partial class Ragdoll
 
         // M = W (e(angle) - e(slack)) / (1 - e(slack)), e(x) = exp(rate (x - limit)), back towards the range: W the
         // gravity moment of the limb below the joint, slack the angle the reference pose has (PassiveTissue.EndRange).
-        private void ResistEnd(Cone c, BodyReference child, BodyReference parent, Vector3 a, Vector3 b, float angle, float dt)
+        private void ResistEnd(Cone c, BodyReference child, BodyReference parent, Vector3 a, Vector3 b, float angle)
         {
             if (!c.Sized)
             {
@@ -520,16 +674,33 @@ public unsafe partial class Ragdoll
                 c.Sized = true;
             }
             var (moment, stiffness) = PassiveTissue.EndRange(angle, c.Neutral, c.Slack, c.AtLimit, PassiveTissue.EndRangeRate);
-            if (!(moment > 1e-3f * c.AtLimit)) return;
+            // Past the limit the moment stays at AtLimit with the hard limit behind it; the soft limit keeps the slope it
+            // has at the limit, so it is the same spring as just inside.
+            if (moment > 0 && !(stiffness > 0) && angle >= c.Neutral)
+                stiffness = PassiveTissue.EndRange(c.Neutral - 1e-4f, c.Neutral, c.Slack, c.AtLimit, PassiveTissue.EndRangeRate).Stiffness;
+            var spring = default(PassiveTissue.Spring);
             var axis = Vector3.Cross(a, b);
-            if (axis.LengthSquared() < 1e-8f) return;
-            axis = Vector3.Normalize(axis);
-            var inverse = (parent.Kinematic ? 0 : InverseMoment(parent, axis)) + (child.Kinematic ? 0 : InverseMoment(child, axis));
-            var speed = Vector3.Dot(child.Velocity.Angular - parent.Velocity.Angular, axis);
-            var j = PassiveTissue.Impulse(moment, stiffness, 0, speed, inverse, dt);
-            if (j == 0) return;
-            if (!child.Kinematic) child.ApplyAngularImpulse(axis * j);
-            if (!parent.Kinematic) parent.ApplyAngularImpulse(-axis * j);
+            if (moment > 1e-3f * c.AtLimit && axis.LengthSquared() > 1e-8f)
+            {
+                axis = Vector3.Normalize(axis);
+                var inverse = (parent.Kinematic ? 0 : InverseMoment(parent, axis)) + (child.Kinematic ? 0 : InverseMoment(child, axis));
+                // The moment pushes the angle down: the soft limit closes at the spring's zero, angle - M / K.
+                spring = PassiveTissue.Linearise(angle, -moment, stiffness, 0, inverse, PassiveTissue.MaxFrequency);
+            }
+            var soft = spring.Open || spring.MaximumForce != float.MaxValue ? MathF.PI : Math.Clamp(spring.Target, 0, MathF.PI);
+            if (soft == MathF.PI && c.SoftOpen) return;
+            if (!c.HasSoft)
+            {
+                c.SoftLimit = c.Limit;
+                c.SoftLimit.MaximumSwingAngle = MathF.PI;
+                c.Soft = simulation!.Solver.Add(c.Child, c.Parent, c.SoftLimit);
+                c.HasSoft = true;
+            }
+            if (!simulation!.Solver.ConstraintExists(c.Soft)) return;
+            c.SoftLimit.MaximumSwingAngle = soft;
+            if (soft < MathF.PI) c.SoftLimit.SpringSettings = new SpringSettings(spring.Frequency, spring.DampingRatio);
+            c.SoftOpen = soft == MathF.PI;
+            simulation.Solver.ApplyDescription(c.Soft, c.SoftLimit);
         }
 
         // The cone's angle in the reference pose: its two axes carried to the model space of the reference pose, where
