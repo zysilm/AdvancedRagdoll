@@ -32,6 +32,7 @@ internal sealed class HostSettings
     public bool PartyCompanionDeathRagdoll { get; set; }
     public float RagdollActivationDelay { get; set; }
     public bool RagdollAnatomicalRom { get; set; }
+    public bool Biomechanics { get; set; }
     public bool RagdollExactGroundCollision { get; set; }
     public bool RagdollHairBodyMesh { get; set; }
     public bool RagdollHairPhysics { get; set; }

@@ -148,6 +148,8 @@ public sealed record RagdollSettings
 {
     /// <summary>Anatomical ranges of motion from the profile instead of the per-bone limits.</summary>
     public bool AnatomicalRangeOfMotion { get; init; }
+    /// <summary>Enable coupled passive joints and a brief balance response on humanoid rigs.</summary>
+    public bool Biomechanics { get; init; }
     /// <summary>The knees buckle when physics starts (needs a profile that names the legs).</summary>
     public bool KneeBuckle { get; init; }
     /// <summary>A <see cref="RagdollFidelity.Primary"/> ragdoll lies on the world's ground triangles

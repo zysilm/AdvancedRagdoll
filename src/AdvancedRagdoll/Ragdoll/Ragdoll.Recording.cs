@@ -97,6 +97,7 @@ public unsafe partial class Ragdoll
             nameof(HostSettings.PartyCompanionDeathRagdoll),
             nameof(HostSettings.RagdollActivationDelay),
             nameof(HostSettings.RagdollAnatomicalRom),
+            nameof(HostSettings.Biomechanics),
             nameof(HostSettings.RagdollExactGroundCollision),
             nameof(HostSettings.RagdollHairBodyMesh),
             nameof(HostSettings.RagdollHairPhysics),

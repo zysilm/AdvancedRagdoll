@@ -400,7 +400,16 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     // object reference, so extensions registered after the simulation exists are seen.
     public RagdollExtensionSet? Extensions;
 
-    public void Initialize(BepuSimulation simulation) => RootRelief?.Attach(simulation);
+    private BepuSimulation? contactWorld;
+    public void Initialize(BepuSimulation simulation)
+    {
+        contactWorld = simulation;
+        RootRelief?.Attach(simulation);
+    }
+
+    private bool IsBodyPart(int handle) => !IsExternalDynamic(handle) && !IsExternalRigDynamic(handle)
+        && !IsNpcTraversalDynamic(handle) && WeaponContactBodies?.Contains(handle) != true
+        && SoftBodyBodies?.Contains(handle) != true;
 
     public bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
     {
@@ -594,6 +603,17 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
             pairMaterial.MaximumRecoveryVelocity = SoftRecovery + (SupportRecovery - SoftRecovery) * support;
             pairMaterial.SpringSettings = new SpringSettings(8f + (30f - 8f) * support, 3f + (1f - 3f) * support);
             StartOverlap?.Apply(pair.A.BodyHandle.Value, pair.B.BodyHandle.Value, ref manifold);
+            if (Config?.Biomechanics == true && IsBodyPart(pair.A.BodyHandle.Value) && IsBodyPart(pair.B.BodyHandle.Value))
+            {
+                // Yield at first touch, firm up over the next centimetre of compression.
+                float depth = 0;
+                for (int i = 0; i < manifold.Count; i++)
+                    depth = MathF.Max(depth, manifold.GetDepth(i));
+                var load = Math.Clamp(depth / .01f, 0f, 1f);
+                pairMaterial.SpringSettings = new SpringSettings(10f + 16f * load, 3f - load);
+                pairMaterial.MaximumRecoveryVelocity = .09f + .11f * load;
+                pairMaterial.FrictionCoefficient *= .58f + .22f * load;
+            }
         }
         else if (IsNpcCollisionKinematicContact(pair))
         {
@@ -639,6 +659,19 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
         {
             pairMaterial.MaximumRecoveryVelocity = 2f;
             pairMaterial.SpringSettings = new SpringSettings(30, 1);
+            if (Config?.Biomechanics == true && contactWorld != null && manifold.Count > 0 &&
+                pair.A.Mobility == CollidableMobility.Dynamic && pair.B.Mobility == CollidableMobility.Static &&
+                IsBodyPart(pair.A.BodyHandle.Value))
+            {
+                // Only sliding should reduce friction. A rolling limb can have a fast centre
+                // and still be stationary at the point touching the ground.
+                var velocity = contactWorld.Bodies.GetBodyReference(pair.A.BodyHandle).Velocity;
+                var speed = velocity.Linear + Vector3.Cross(velocity.Angular, manifold.GetOffset(0));
+                var normal = manifold.GetNormal(0);
+                var slip = (speed - normal * Vector3.Dot(speed, normal)).Length();
+                if (float.IsFinite(slip))
+                    pairMaterial.FrictionCoefficient *= 1f - .35f * Math.Clamp((slip - .04f) / .4f, 0f, 1f);
+            }
         }
         return true;
     }

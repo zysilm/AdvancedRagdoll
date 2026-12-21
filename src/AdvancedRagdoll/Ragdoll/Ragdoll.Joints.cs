@@ -177,7 +177,7 @@ public unsafe partial class Ragdoll
     /// creates each joint's own constraints and calls this for the anatomical additions, in the same order. A component
     /// (docs/ARCHITECTURE.md §8).
     /// </summary>
-    private sealed class JointModel
+    private sealed partial class JointModel
     {
         private readonly SimulationContext ctx;
 
@@ -952,11 +952,12 @@ public unsafe partial class Ragdoll
             {
                 var maxCap = MathF.Max(MathF.Max(rom.FlexionMax, rom.ExtensionMax),
                                        MathF.Max(rom.AbductionMax, rom.AdductionMax));
+                var neutralCap = maxCap;
                 maxCap = ContainStart($"{boneName} cone", maxCap, segDirWorld, frame.RestSegment);
                 var neutralLocalParent = Vector3.Normalize(Vector3.Transform(
                     frame.RestSegment, Quaternion.Inverse(parentBodyRef.Pose.Orientation)));
 
-                simulation.Solver.Add(childHandle, parentHandle, new SwingLimit
+                AddRecoverableSwing(boneName, childHandle, parentHandle, neutralCap, new SwingLimit
                 {
                     AxisLocalA = axisChildLocal,
                     AxisLocalB = neutralLocalParent,
@@ -1002,7 +1003,7 @@ public unsafe partial class Ragdoll
                 var oppositeLocalParent = Vector3.Normalize(Vector3.Transform(
                     -dir, Quaternion.Inverse(parentBodyRef.Pose.Orientation)));
 
-                simulation!.Solver.Add(childHandle, parentHandle, new SwingLimit
+                AddRecoverableSwing(boneName, childHandle, parentHandle, MathF.PI / 2f + tilt, new SwingLimit
                 {
                     AxisLocalA = axisChildLocal,
                     AxisLocalB = oppositeLocalParent,
@@ -1067,7 +1068,7 @@ public unsafe partial class Ragdoll
                 var oppositeLocalParent = Vector3.Normalize(Vector3.Transform(
                     -dir, Quaternion.Inverse(parentBodyRef.Pose.Orientation)));
 
-                simulation!.Solver.Add(childHandle, parentHandle, new SwingLimit
+                AddRecoverableSwing(boneName, childHandle, parentHandle, MathF.PI / 2f + tilt, new SwingLimit
                 {
                     AxisLocalA = kneecapLocalChild,
                     AxisLocalB = oppositeLocalParent,

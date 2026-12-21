@@ -1600,6 +1600,8 @@ public unsafe partial class Ragdoll
                              boneDef.AnatomicalRole == SkeletonBoneRole.Spine ||
                              boneDef.AnatomicalRole == SkeletonBoneRole.Shoulder ||
                              boneDef.AnatomicalRole == SkeletonBoneRole.Head);
+                        if (hasSwingRom && boneDef.AnatomicalRole == SkeletonBoneRole.Hip)
+                            joints.RegisterHip(rb.Name, rb.BodyHandle, parentHandle, frame);
                         var hipKneecapCaps = hasSwingRom && boneDef.AnatomicalRole == SkeletonBoneRole.Hip;
 
                         if (boneDef.SwingLimit > 0)
@@ -1618,6 +1620,7 @@ public unsafe partial class Ragdoll
                                 : ballSwingSpring;
 
                             var effectiveCone = boneDef.SwingLimit;
+                            var neutralCone = effectiveCone;
                             var coneAxisParentLocal = axisParentLocal;
                             if (hasSwingRom)
                             {
@@ -1632,6 +1635,7 @@ public unsafe partial class Ragdoll
                                 // anatomical position the clinical angles are measured from, the limb
                                 // hanging along the parent's own down.
                                 var anatConeAxis = JointModel.IsSymmetricSwing(swingRom) ? frame.RestSegment : -frame.Up;
+                                neutralCone = effectiveCone;
                                 effectiveCone = joints.ContainStart($"{rb.Name} cone", effectiveCone, segDirWorld, anatConeAxis);
                                 coneAxisParentLocal = Vector3.Normalize(Vector3.Transform(
                                     anatConeAxis, Quaternion.Inverse(parentBodyRef.Pose.Orientation)));
@@ -1651,7 +1655,7 @@ public unsafe partial class Ragdoll
                                 MaximumSwingAngle = effectiveCone,
                                 SpringSettings = coneSpring,
                             };
-                            var swingHandle = simulation.Solver.Add(rb.BodyHandle, parentHandle, swingLimit);
+                            var swingHandle = joints.AddRecoverableSwing(rb.Name, rb.BodyHandle, parentHandle, neutralCone, swingLimit, true);
                             joints.RecordSwingLimit(rb.Name, swingHandle, swingLimit);
                             softCone = (swingHandle, swingLimit);
                             joints.AddSwingStressMonitor(new SwingStressMonitor
@@ -1735,6 +1739,8 @@ public unsafe partial class Ragdoll
                             // the same basis, so zero twist is the hand-off pose. On it, zero twist is the
                             // joint's rest: the child's basis turned back to where it sits in the reference
                             // pose on the parent, and the range opened if the hand-off twist is outside it.
+                            var originalMin = ballTwistMin;
+                            var originalMax = ballTwistMax;
                             var parentTwistBasis = twistBasis;
                             if ((hasSwingRom || restReferenced) && frame.FromReferencePose)
                             {
@@ -1742,7 +1748,7 @@ public unsafe partial class Ragdoll
                                 joints.ContainStartTwist($"{rb.Name} twist",
                                     JointModel.MeasureTwist(twistBasis, parentTwistBasis), ref ballTwistMin, ref ballTwistMax);
                             }
-                            simulation.Solver.Add(rb.BodyHandle, parentHandle,
+                            joints.AddRecoverableTwist(rb.Name, rb.BodyHandle, parentHandle, originalMin, originalMax,
                                 new TwistLimit
                                 {
                                     LocalBasisA = Quaternion.Normalize(

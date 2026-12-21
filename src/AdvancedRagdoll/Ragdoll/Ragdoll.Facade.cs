@@ -302,7 +302,8 @@ internal sealed class FacadeHost
         public bool Refresh(HostSettings s)
         {
             var live = source.GetLive();
-            s.RagdollAnatomicalRom = captured.AnatomicalRangeOfMotion;
+            s.Biomechanics = captured.Biomechanics;
+            s.RagdollAnatomicalRom = captured.AnatomicalRangeOfMotion || captured.Biomechanics;
             s.GuidedCollapse.Enabled = captured.KneeBuckle;
             s.RagdollExactGroundCollision = captured.ExactGround;
             // Secondary ragdolls get the finer of the two smaller budgets.

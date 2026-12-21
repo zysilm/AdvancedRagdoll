@@ -78,7 +78,11 @@ public unsafe partial class Ragdoll
             return false;
         }
         hairRig.ResetForPhysicsStart();
+        ResetPassiveJoints();
+        ResetTorso();
+        ResetFallResponse();
         if (!InitializePhysics()) { Deactivate(); return false; }
+        if (settings.Biomechanics && !activeRagdollIsGeneric) BeginFallResponse();
         // Physics has started: the frame counter, the settle window and a clean accumulator (don't carry the
         // activation-delay wait).
         stepper.StartPhysics();
@@ -657,6 +661,12 @@ public unsafe partial class Ragdoll
                 meshVolumes.ApplyCachedMeshLod();
                 ApplyFallGravity(FixedTimestep); // a descent that bites, on top of the integrator's honest g
                 water.ApplyForces(FixedTimestep);
+                if (biomechanicsActive)
+                {
+                    StepPassiveJoints(FixedTimestep);
+                    StepTorso(FixedTimestep);
+                    StepFallResponse(FixedTimestep);
+                }
                 var steppedExternally = false;
                 if (extensionSet.Step.Length != 0) extensionSet.OnSubstep(FixedTimestep, ref steppedExternally);
                 StepSoftTissueRest(FixedTimestep);
