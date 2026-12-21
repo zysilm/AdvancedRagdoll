@@ -67,7 +67,7 @@ internal static class PassiveTissue
     /// <para>
     /// In the solver the moment is part of the same solve as gravity, the contacts and the joints, spread over its
     /// substeps and warm-started: a joint held still by the ground has a constant spring force that the contacts carry,
-    /// and the bodies can come to rest and sleep. Applied as an impulse before the solve (Impulse) the same moment put
+    /// and the bodies can hold still. Applied as an impulse before the solve (Impulse) the same moment put
     /// one to five radians per second on the light segments every step, which the constraints took out again within the
     /// step, leaving them shaking (measured on the replay recordings).
     /// </para>

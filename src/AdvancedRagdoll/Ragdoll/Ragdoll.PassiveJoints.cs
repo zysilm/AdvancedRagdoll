@@ -27,9 +27,9 @@ namespace AdvancedRagdoll;
 // soft limits. Each step the curve is linearised where the joint is (PassiveTissue.Linearise): a spring with the
 // curve's local stiffness whose zero lies where the linearised curve is zero, damped by the tissue's viscosity. So the
 // moments share the solve with gravity, the contacts and the joints, a joint the ground holds carries a constant spring
-// force and the body can come to rest and sleep. (As impulses before the solve the same moments put
-// one to five radians per second on the light segments every step, which the constraints took out again, and the body
-// never came to rest.) The hysteresis band is the joint motor's dry friction, rigid below its budget. Nothing assigns a
+// force. (As impulses before the solve the same moments put one to five
+// radians per second on the light segments every step, which the constraints took out again: the joints shook, the
+// impulse changing sign from step to step.) The hysteresis band is the joint motor's friction budget. Nothing assigns a
 // pose and no time constant decides anything.
 public unsafe partial class Ragdoll
 {
@@ -87,8 +87,7 @@ public unsafe partial class Ragdoll
         public SwingLimit ShoulderLimit, ElbowLimit;
         public bool ShoulderOpen = true, ElbowOpen = true;
     }
-    private readonly record struct BicepsPath(ModelLink Shoulder, BodyHandle Forearm, PassiveTissue.Tendon Tendon, BicepsStops Stops,
-        float Viscosity);
+    private readonly record struct BicepsPath(ModelLink Shoulder, BodyHandle Forearm, PassiveTissue.Tendon Tendon, BicepsStops Stops);
     private readonly List<LegChain> legChains = new(2);
     private readonly List<BicepsPath> bicepsPaths = new(2);
     private bool passiveTissueReady;
@@ -203,13 +202,7 @@ public unsafe partial class Ragdoll
                     ? armRom.ExtensionMax : DefaultShoulderExtension * MathF.PI / 180f;
                 var weight = ChainGravityMoment(l.Forearm.For(left), l.Hand.For(left));
                 var tendon = PassiveTissue.Tendon.Through(BicepsShoulderArm, -BicepsElbowArm, extension, 0, weight);
-                if (tendon.Stiffness > 0) {
-                    // The arm's viscosity: the leg's, scaled by the forearm's gravity moment against the leg's (as the
-                    // shoulder's, Ragdoll.Shoulder.cs; an extrapolation, no arm value was at hand).
-                    var leg = ChainGravityMoment(l.Thigh.For(left), l.Shin.For(left), l.Calf.For(left), l.Foot.For(left), l.Toes.For(left));
-                    bicepsPaths.Add(new(shoulder, forearm, tendon, AddBicepsStops(shoulder, forearm),
-                        leg > 0 ? LegViscosity * weight / leg : 0));
-                }
+                if (tendon.Stiffness > 0) bicepsPaths.Add(new(shoulder, forearm, tendon, AddBicepsStops(shoulder, forearm)));
             }
         }
 
@@ -291,7 +284,7 @@ public unsafe partial class Ragdoll
     // never reaches). Its bounds are held by end-range resistance that goes on rising past them (PassiveTissue.Wall),
     // the bounds opened for the hand-off pose closing as a ratchet. The hip has no twist limit under anatomical ranges:
     // its kneecap-facing caps bound the kneecap's sideways lean only, and a kneecap turned to face backwards passes
-    // both. The resistance is the leg's rotation servo, with the leg's viscosity.
+    // both. The resistance is the leg's rotation servo (no viscosity of its own, as before).
     private void StepHipRotation(BodyReference pelvis, BodyReference thigh, in LegChain leg)
     {
         var parentFrame = Quaternion.Normalize(pelvis.Pose.Orientation * leg.Hip.ParentToModel);
@@ -315,7 +308,7 @@ public unsafe partial class Ragdoll
 
         var upper = PassiveTissue.Wall(twist, r.OpenedMax, r.AtLimit, PassiveTissue.EndRangeRate);
         var lower = PassiveTissue.Wall(-twist, -r.OpenedMin, r.AtLimit, PassiveTissue.EndRangeRate);
-        Drive(leg.Servos.Rotation, pelvis, thigh, lower.Moment - upper.Moment, upper.Stiffness + lower.Stiffness, leg.Damping, 1);
+        Drive(leg.Servos.Rotation, pelvis, thigh, lower.Moment - upper.Moment, upper.Stiffness + lower.Stiffness, 0, 1);
     }
 
     // Sets a leg servo's spring from the moment (positive turning the child about the servo's axis the way its angle
@@ -464,7 +457,7 @@ public unsafe partial class Ragdoll
         // u x forward), where the moment (positive) brings the flexion up to it.
         var shoulderAxis = Vector3.Cross(u, back);
         var shoulderSpring = shoulderAxis.LengthSquared() > 1e-6f
-            ? PassiveTissue.Linearise(shoulder, t.MomentA, t.StiffnessA, path.Viscosity,
+            ? PassiveTissue.Linearise(shoulder, t.MomentA, t.StiffnessA, 0,
                 InverseMoment(clavicle, Vector3.Normalize(shoulderAxis)) + InverseMoment(upper, Vector3.Normalize(shoulderAxis)),
                 PassiveTissue.MaxFrequency)
             : default;
@@ -472,7 +465,7 @@ public unsafe partial class Ragdoll
         var elbowAxis = Vector3.Cross(u, f);
         if (elbowAxis.LengthSquared() < 0.05f * 0.05f) elbowAxis = Vector3.Cross(u, -back);
         var elbowSpring = elbowAxis.LengthSquared() > 1e-6f
-            ? PassiveTissue.Linearise(elbow, t.MomentB, t.StiffnessB, path.Viscosity,
+            ? PassiveTissue.Linearise(elbow, t.MomentB, t.StiffnessB, 0,
                 InverseMoment(upper, Vector3.Normalize(elbowAxis)) + InverseMoment(forearm, Vector3.Normalize(elbowAxis)),
                 PassiveTissue.MaxFrequency)
             : default;
@@ -545,17 +538,15 @@ public unsafe partial class Ragdoll
         /// The tissue's hysteresis band as the joint's dry friction: the bone's joint motor (a velocity motor with target 0
         /// and a torque budget, JointFrictionFraction) is given at least <paramref name="budget"/>, and that becomes the
         /// motor as built, so a release (RelaxJoint) and a joint tension come back to it. The motor acts in the solver,
-        /// with gravity and the contacts, on all three axes of the joint. It is made rigid (softness 0): dry friction holds
-        /// below its budget without creeping. A soft motor (the rig's softness, 0.01) yields at a rate proportional to the
-        /// moment it holds, so an elastic moment inside the band kept the joint creeping instead of at rest (measured on a
-        /// crouched start: at rest after 6.45 s with the soft motor, after 4.28 s with the rigid one).
+        /// with gravity and the contacts, on all three axes of the joint. It keeps the rig's softness: a
+        /// viscous motor (damping 1 / softness) whose moment saturates at the budget.
         /// </summary>
         internal void RaiseMotorBudget(string bone, float budget)
         {
             if (!(budget > 0) || !angularMotorByBone.TryGetValue(bone, out var motor) ||
                 !(budget > motor.Original.Settings.MaximumForce)) return;
             var raised = motor.Original;
-            raised.Settings = new MotorSettings(budget, 0);
+            raised.Settings = new MotorSettings(budget, motor.Original.Settings.Softness);
             angularMotorByBone[bone] = (motor.Handle, raised);
             if (simulation == null || IsRelaxed(bone)) return;
             try { simulation.Solver.ApplyDescription(motor.Handle, TensionedMotor(bone, raised)); }
