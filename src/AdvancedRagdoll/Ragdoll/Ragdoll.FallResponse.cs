@@ -10,7 +10,6 @@ namespace AdvancedRagdoll;
 
 public unsafe partial class Ragdoll
 {
-    private bool biomechanicsActive;
     private float responseAge, responseHeight;
     private BodyHandle responseHip, responseChest, leftSupport, rightSupport;
     private BodyHandle? leftPalm, rightPalm, responseHead;
@@ -18,13 +17,11 @@ public unsafe partial class Ragdoll
 
     private void ResetFallResponse()
     {
-        biomechanicsActive = false;
         responseAge = float.PositiveInfinity;
     }
 
     private void BeginFallResponse()
     {
-        biomechanicsActive = true;
         var l = skeletonProfile.Landmarks;
         if (ctx.FindBodyHandle(l.Pelvis) is not { } hip || ctx.FindBodyHandle(l.Chest) is not { } chest ||
             ctx.FindBodyHandle(l.Foot.Left) is not { } left || ctx.FindBodyHandle(l.Foot.Right) is not { } right)

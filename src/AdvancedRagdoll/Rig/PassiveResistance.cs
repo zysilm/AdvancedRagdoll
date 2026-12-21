@@ -1,4 +1,4 @@
-﻿// This Source Code Form is subject to the terms of the Mozilla Public
+// This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
@@ -7,7 +7,8 @@ using System.Numerics;
 
 namespace AdvancedRagdoll;
 
-internal static class TorsoResponse
+// Passive joint resistance shared by the biomechanics subsystems.
+internal static class PassiveResistance
 {
     internal static Vector3 RotationVector(Quaternion q)
     {
@@ -15,15 +16,6 @@ internal static class TorsoResponse
         if (q.W < 0) v = -v;
         var s = v.Length();
         return s < 1e-6f ? Vector3.Zero : v * (2 * MathF.Atan2(s, MathF.Abs(q.W)) / s);
-    }
-
-    // Clavicle motion represents the shoulder girdle on rigs without scapula bodies.
-    // Elevation begins beyond 60 degrees. Keep the target inside the clavicle cone.
-    internal static Vector3 Girdle(Vector3 arm, Vector3 up, Vector3 forward, Vector3 outward)
-    {
-        var lift = Math.Clamp((Vector3.Dot(arm, up) + .5f) * .18f, 0, .24f);
-        var reach = Math.Clamp(Vector3.Dot(arm, forward), -.5f, 1f) * .16f;
-        return Vector3.Cross(outward, lift * up + reach * forward);
     }
 
     // Implicit damped spring with torque and acceleration bounds. Stop resisting

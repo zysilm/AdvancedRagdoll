@@ -1363,44 +1363,9 @@ public unsafe partial class Ragdoll
                     // Signed hinge boundaries stay firm and passive. Soft swing limits are deliberately
                     // ball-only; applying them here would soften knee hyperextension.
                     var passiveLimitSpring = new SpringSettings(RagdollTuning.LimitSpringFrequency, 1.5f);
-                    // A split knee has two local hinges but only one anatomical bend.
-                    // Bound the visible calf against the thigh across the short helper.
-                    var lm = skeletonProfile.Landmarks;
-                    var leftCalf = rb.Name == lm.Calf.Left;
-                    if (settings.Biomechanics && boneDef.AnatomicalRole == SkeletonBoneRole.Knee &&
-                        (leftCalf || rb.Name == lm.Calf.Right) && parentBoneName == lm.Shin.For(leftCalf) &&
-                        ctx.FindBodyHandle(lm.Thigh.For(leftCalf)) is { } femurHandle)
-                    {
-                        var femur = simulation.Bodies.GetBodyReference(femurHandle);
-                        var down = Vector3.Transform(Vector3.UnitY, femur.Pose.Orientation);
-                        var axis = Vector3.Cross(down, segDirWorld);
-                        if (axis.LengthSquared() < .015f || Vector3.Dot(axis, hingeAxisWorld) < 0)
-                            axis = ProjectOntoPlane(hingeAxisWorld, down);
-                        axis = NormalizeOrFallback(axis, hingeAxisWorld);
-                        var back = NormalizeOrFallback(Vector3.Cross(axis, down), flexionDirectionWorld);
-                        var inv = Quaternion.Inverse(femur.Pose.Orientation);
-                        var spring = new SpringSettings(12f, 1.5f);
-                        simulation.Solver.Add(rb.BodyHandle, femurHandle, new AngularSwivelHinge
-                        {
-                            LocalSwivelAxisA = Vector3.UnitY,
-                            LocalHingeAxisB = Vector3.Transform(axis, inv),
-                            SpringSettings = spring,
-                        });
-                        simulation.Solver.Add(rb.BodyHandle, femurHandle, new SwingLimit
-                        {
-                            AxisLocalA = Vector3.UnitY,
-                            AxisLocalB = Vector3.Transform(back, inv),
-                            MaximumSwingAngle = DegreesToRadians(95f),
-                            SpringSettings = spring,
-                        });
-                        simulation.Solver.Add(rb.BodyHandle, femurHandle, new SwingLimit
-                        {
-                            AxisLocalA = Vector3.UnitY,
-                            AxisLocalB = Vector3.UnitY,
-                            MaximumSwingAngle = DegreesToRadians(145f),
-                            SpringSettings = spring,
-                        });
-                    }
+                    // Biomechanics: the knee across its two hinges (Ragdoll.BioKnee.cs).
+                    joints.AddBioKnee(rb.Name, rb.BodyHandle, boneDef.AnatomicalRole, parentBoneName,
+                        segDirWorld, hingeAxisWorld, flexionDirectionWorld);
 
                     if (elbowHinge)
                     {

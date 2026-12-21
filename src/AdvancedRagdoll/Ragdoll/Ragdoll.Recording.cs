@@ -125,6 +125,7 @@ public unsafe partial class Ragdoll
         };
 
         private static readonly int GroundContactIndex = Array.IndexOf(ConfigNames, nameof(HostSettings.GroundContactMode));
+        private static readonly int BiomechanicsIndex = Array.IndexOf(ConfigNames, nameof(HostSettings.Biomechanics));
 
         private static readonly PropertyInfo?[] ConfigProperties = Array.ConvertAll(ConfigNames,
             name => typeof(HostSettings).GetProperty(name, BindingFlags.Public | BindingFlags.Instance));
@@ -293,14 +294,15 @@ public unsafe partial class Ragdoll
                 try { watch?.Changed(ctx.Settings); }
                 catch { configWatches[i] = null; /* unreadable: the snapshot says so; nothing to watch */ }
             }
-            // Newer than the recordings: left out while it is the default, which is what its absence means.
+            // Newer than the recordings: left out while they are the default, which is what their absence means.
             var left = values[GroundContactIndex] is 0 ? GroundContactIndex : -1;
+            var leftBio = values[BiomechanicsIndex] is false ? BiomechanicsIndex : -1;
             using (w.Begin(RecordType.ConfigSnapshot))
             {
-                w.List((ConfigNames.Length - (left < 0 ? 0 : 1)) * 2);
+                w.List((ConfigNames.Length - (left < 0 ? 0 : 1) - (leftBio < 0 ? 0 : 1)) * 2);
                 for (var i = 0; i < ConfigNames.Length; i++)
                 {
-                    if (i == left) continue;
+                    if (i == left || i == leftBio) continue;
                     w.Str(ConfigNames[i]);
                     Any(w, values[i]);
                 }

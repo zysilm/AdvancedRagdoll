@@ -32,6 +32,7 @@ internal sealed class HostSettings
     public bool PartyCompanionDeathRagdoll { get; set; }
     public float RagdollActivationDelay { get; set; }
     public bool RagdollAnatomicalRom { get; set; }
+    /// <summary>Not in the recording's snapshot when off, so a recording made before it existed holds the same.</summary>
     public bool Biomechanics { get; set; }
     public bool RagdollExactGroundCollision { get; set; }
     public bool RagdollHairBodyMesh { get; set; }

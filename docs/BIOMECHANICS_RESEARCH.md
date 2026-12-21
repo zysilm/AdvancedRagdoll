@@ -2,6 +2,10 @@
 
 The local trial1 baseline is 79c41a3. Select Natural as a control and Biomechanics for the trial in CombatSimulator's Death guidance before each new fall. Existing selections are preserved.
 
+## Code layout
+
+Each subsystem has its own file and is reached only through the entry points listed at the top of `Ragdoll.Biomechanics.cs`: knee `Ragdoll.BioKnee.cs`, passive moments and limit recovery `Ragdoll.PassiveJoints.cs`, tone and falling `Ragdoll.FallResponse.cs`, trunk and head `Ragdoll.Torso.cs`, shoulder girdle and forearm `Ragdoll.Shoulder.cs`, contacts `Ragdoll.BioContacts.cs`, grabs `Ragdoll.BioGrab.cs`.
+
 ## Physical assumptions
 
 - Entry pose limits recover toward anatomical limits after 80 ms over 800 ms. Shoulder elevation trims axial travel. See [pose-dependent limits](https://files.is.tue.mpg.de/black/papers/PosePriorCVPR2015ex.pdf).
@@ -12,7 +16,7 @@ The local trial1 baseline is 79c41a3. Select Natural as a control and Biomechani
 
 ## Validation and decisions
 
-Run dotnet run -c Release --project tests/PassiveLegMoments and repeat for tests/TorsoResponse. In the plugin replay harness run both --what-if natural and --what-if biomechanics with --start-at 0 --render-scale --limb-series --seconds 6 and separate output folders. Repeat with --head-grips 2 to pull from 2 to 3 seconds.
+Run dotnet run -c Release --project tests/PassiveLegMoments and repeat for tests/PassiveResistance and tests/ShoulderRhythm. In the plugin replay harness run both --what-if natural and --what-if biomechanics with --start-at 0 --render-scale --limb-series --seconds 6 and separate output folders. Repeat with --head-grips 2 to pull from 2 to 3 seconds.
 
 Eight private recordings per mode completed. Summed time with a monitored bone reversing above 0.1 m/s fell from 0.884 to 0.700 s. Peak monitored speed decreased on all eight. The November 28 case went from 4.667 s in the first prototype to 0.100 s. One double-grip test peaked at 7.711 versus 10.043 m/s.
 

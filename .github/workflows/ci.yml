@@ -32,9 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [BodyHandoff, BoundedMeshContacts, HairPhysics, MeshColliders, MeshDeformation, MeshDispatcher, MeshLod, MeshVolume,
+        project: [BodyHandoff, BoundedMeshContacts, HairPhysics, MeshColliders, MeshDeformation, MeshDispatcher, MeshLod, MeshVolume, SoftTissue, ArmContact,
                   ElbowHinge, RagdollRecording, RagdollTrigger, RetainedGarments, SurfaceQueries, WeaponBodyMesh, WeaponRelease,
-                  WorldPhysics]
+                  WorldPhysics, PassiveLegMoments, PassiveResistance, ShoulderRhythm]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

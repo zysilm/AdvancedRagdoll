@@ -47,8 +47,7 @@ public unsafe partial class Ragdoll
             float min, float max, TwistLimit limit)
         {
             var handle = simulation!.Solver.Add(child, parent, limit);
-            var upper = skeletonProfile.Landmarks.UpperArm;
-            var shoulder = bone == upper.Left || bone == upper.Right;
+            var shoulder = IsShoulderTwist(bone);
             if (settings.Biomechanics && (shoulder || min != limit.MinimumAngle || max != limit.MaximumAngle))
                 twists.Add(new(handle, limit, min, max, child, parent, shoulder));
         }
@@ -86,17 +85,9 @@ public unsafe partial class Ragdoll
                 var c = twists[i];
                 if (!solver.ConstraintExists(c.Handle)) continue;
                 var limit = c.Initial;
+                // The shoulder narrows its range as the arm swings away (Ragdoll.Shoulder.cs).
                 float trim = 0;
-                if (c.Shoulder)
-                {
-                    var arm = simulation.Bodies.GetBodyReference(c.Child);
-                    var parent = simulation.Bodies.GetBodyReference(c.Parent);
-                    if (!arm.Awake || !parent.Awake) continue;
-                    // Trim axial travel progressively when the arm swings far from rest.
-                    var a = Vector3.Transform(Vector3.UnitZ, arm.Pose.Orientation * limit.LocalBasisA);
-                    var b = Vector3.Transform(Vector3.UnitZ, parent.Pose.Orientation * limit.LocalBasisB);
-                    trim = MathF.Min(.18f, .15f * (c.Max - c.Min)) * Math.Clamp(.5f - Vector3.Dot(a, b), 0, 1);
-                }
+                if (c.Shoulder && !TryShoulderTwistTrim(c, out trim)) continue;
                 limit.MinimumAngle += (c.Min + trim - limit.MinimumAngle) * blend;
                 limit.MaximumAngle += (c.Max - trim - limit.MaximumAngle) * blend;
                 solver.ApplyDescription(c.Handle, limit);

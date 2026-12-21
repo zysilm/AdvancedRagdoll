@@ -284,7 +284,7 @@ public unsafe partial class Ragdoll
     /// then follows the grip, and the grabber whose collision is parked meanwhile. A component
     /// (docs/ARCHITECTURE.md §8).
     /// </summary>
-    private sealed class Grab
+    private sealed partial class Grab
     {
         /// <summary>
         /// Headroom over the rig's own weight that a spring grab is given.
@@ -418,18 +418,7 @@ public unsafe partial class Ragdoll
             // The standing support owns the whole rig when it is up; leave the body to it.
             if (standingActive) return;
 
-            // Each grip can lift the whole body on its own. Share the strongest grip's budget
-            // proportionally while several grips are active, even after a live retune.
-            float peak = 0f, sum = 0f;
-            if (ctx.Settings.Biomechanics && grabSlots.Count > 1)
-            {
-                foreach (var grip in grabSlots.Values)
-                {
-                    if (!grip.ServoActive) continue;
-                    peak = MathF.Max(peak, grip.ServoSettings.MaximumForce);
-                    sum += grip.ServoSettings.MaximumForce;
-                }
-            }
+            var share = ShareBioGrips();
             foreach (var slot in grabSlots.Values)
             {
                 var target = AdvanceGrabTarget(slot, dt);
@@ -440,13 +429,7 @@ public unsafe partial class Ragdoll
                     {
                         var servo = slot.ServoSettings;
                         var spring = slot.SpringSettings;
-                        if (sum > peak)
-                        {
-                            servo.MaximumForce *= peak / sum;
-                            // Soft grips yield when animated targets are farther apart than the bones.
-                            if (!slot.IsRigid && spring.Frequency > 18f)
-                                spring = new SpringSettings(18f, 1.4f);
-                        }
+                        ShapeBioGrip(slot, share, ref servo, ref spring);
                         simulation.Solver.ApplyDescription(slot.ConstraintHandle,
                             new OneBodyLinearServo
                             {
