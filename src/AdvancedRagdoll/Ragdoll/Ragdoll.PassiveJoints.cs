@@ -23,9 +23,10 @@ namespace AdvancedRagdoll;
 //  - Limits opened to hold the hand-off pose close as a ratchet, only as far as the joint itself has come back.
 //
 // Every moment here acts in the solver, as constraint descriptions between the joint's two bodies: the leg curves and
-// the hip's axial rotation as a TwistServo per coordinate, the biceps and the hips' end-range resistance as one-sided
-// soft limits. Each step the curve is linearised where the joint is (PassiveTissue.Linearise): a spring with the
-// curve's local stiffness whose zero lies where the linearised curve is zero, damped by the tissue's viscosity. So the
+// the hip's axial rotation (and the knee's, Ragdoll.BioKnee.cs) as a TwistServo per coordinate, the biceps and the
+// hips' end-range resistance as one-sided soft limits. Each step the curve is linearised where the joint is
+// (PassiveTissue.Linearise): a spring with the curve's local stiffness whose zero lies where the linearised curve is
+// zero, damped by the tissue's viscosity. So the
 // moments share the solve with gravity, the contacts and the joints, a joint the ground holds carries a constant spring
 // force. (As impulses before the solve the same moments put one to five
 // radians per second on the light segments every step, which the constraints took out again: the joints shook, the
@@ -316,9 +317,13 @@ public unsafe partial class Ragdoll
     // its twist the other way round (the child turned by +a about the axis reads -a), so the spring is linearised on the
     // negated twist.
     private void Drive(LegServo servo, BodyReference parent, BodyReference child, float moment, float stiffness,
-        float damping, float factor)
+        float damping, float factor) => Drive(simulation!, servo, parent, child, moment, stiffness, damping, factor);
+
+    // The same on a given simulation (the knee's axial rotation, Ragdoll.BioKnee.cs, drives its servos from the joint model).
+    private static void Drive(BepuPhysics.Simulation simulation, LegServo servo, BodyReference parent, BodyReference child,
+        float moment, float stiffness, float damping, float factor)
     {
-        if (!simulation!.Solver.ConstraintExists(servo.Handle)) return;
+        if (!simulation.Solver.ConstraintExists(servo.Handle)) return;
         var d = servo.Description;
         var parentBasis = parent.Pose.Orientation * d.LocalBasisB;
         var axis = Vector3.Transform(Vector3.UnitZ, parentBasis);

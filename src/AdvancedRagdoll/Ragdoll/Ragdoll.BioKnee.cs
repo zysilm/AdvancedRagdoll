@@ -232,6 +232,9 @@ public unsafe partial class Ragdoll
             public float ThetaRef, Sign, AtLimit;
             public float HardExternal, HardInternal;  // the stop in force (radians, positive), ratcheted
             public float WallExternal, WallInternal;  // what the start pose opened the wall to (0: nothing)
+            // The passive moments in the solver (as the leg's, Ragdoll.PassiveJoints.cs): the wall about the shank's axis
+            // (the stop's bases), and its pull on the knee angle about the knee axis.
+            public readonly LegServo Wall = new(), Pull = new();
         }
 
         private readonly List<BioKneeTwist> bioKneeTwists = new();
@@ -282,6 +285,10 @@ public unsafe partial class Ragdoll
             };
             SetKneeTwistBounds(k);
             k.Handle = sim.Solver.Add(shin, thigh, k.Limit);
+            AddKneeServo(sim, k.Wall, shin, thigh, k.Limit.LocalBasisA, k.Limit.LocalBasisB);
+            var kneeBasis = CreateTwistBasis(n, t0);
+            AddKneeServo(sim, k.Pull, shin, thigh, Quaternion.Normalize(shinToBody * kneeBasis),
+                Quaternion.Normalize(thighToBody * kneeBasis));
             bioKneeTwists.Add(k);
             return $"shank axial {Deg(x):F1} deg external at {Deg(theta):F0} deg flexion, range -{Deg(internalRange):F0}..{Deg(external):F0}" +
                    (x > external || -x > internalRange ? " (opened)" : "") + $", wall {k.AtLimit:F1} N m";
@@ -343,10 +350,20 @@ public unsafe partial class Ragdoll
                 var inward = PassiveTissue.Wall(-x, limitInternal,
                     BioKneeGeometry.MomentAtBound(k.AtLimit, limitInternal, BioKneeGeometry.InternalAt90), rate);
                 var moment = inward.Moment - outward.Moment;
-                // With the tissue's viscosity: the relaxed knee's from the pendulum test (LegViscosity, Ragdoll.PassiveJoints.cs;
-                // measured in flexion, taken for the knee's axial rotation too: a guess of the order).
-                Apply(thigh, shin, -k.Sign * Vector3.Transform(Vector3.UnitZ, a), moment, outward.Stiffness + inward.Stiffness,
-                    LegViscosity, 1, dt);
+                // The elastic moment in the solver, as the leg's passive moments: the wall's servo shares the stop's bases, so
+                // its twist is Sign * x and its coordinate (Drive's, the negated twist) -Sign * x; the moment on it is
+                // -Sign * moment. (As an impulse before the solve, the ground's friction on a lying shank took the moment out
+                // again each step and the contact went from sticking to slipping and back with a fixed period: the shank
+                // twitched at rest.) The tissue's viscosity (the relaxed knee's from the pendulum test, LegViscosity,
+                // Ragdoll.PassiveJoints.cs; measured in flexion, taken for the knee's axial rotation too: a guess of the order)
+                // stays an implicit impulse before the solve, on the motion there is: it only ever takes speed out. In the
+                // solver it also resisted the stop's own correction on the same coordinate, and the straight knee's lock gave
+                // twice as far for a step under a sudden twist (tests/BioKnee).
+                Apply(thigh, shin, -k.Sign * Vector3.Transform(Vector3.UnitZ, a), 0, 0, LegViscosity, 1, dt);
+                var wall = k.Wall.Description;
+                wall.LocalBasisB = k.Limit.LocalBasisB;
+                k.Wall.Description = wall;
+                Drive(sim, k.Wall, thigh, shin, -k.Sign * moment, outward.Stiffness + inward.Stiffness, 0, 1);
 
                 // The range is a function of the knee angle: the wall's pull on it, -dE/dlimit dlimit/dtheta (towards
                 // flexion, which widens the range), where the range itself is the wall's limit.
@@ -355,12 +372,25 @@ public unsafe partial class Ragdoll
                     pull -= BioKneeGeometry.WallEnergySlope(x, external, k.AtLimit, rate, BioKneeGeometry.ExternalAt90) * BioKneeGeometry.AxialRangeSlope(flexion, true);
                 if (internalRange >= k.WallInternal)
                     pull -= BioKneeGeometry.WallEnergySlope(-x, internalRange, k.AtLimit, rate, BioKneeGeometry.InternalAt90) * BioKneeGeometry.AxialRangeSlope(flexion, false);
-                if (pull > 1e-4f)
-                {
-                    var toWorld = Quaternion.Normalize(thigh.Pose.Orientation * k.ThighToBody);
-                    Apply(thigh, shin, Vector3.Normalize(Vector3.Transform(k.Axis, toWorld)), pull, 0, 0, 1, dt);
-                }
+                // A constant moment about the knee axis (the servo's coordinate is the shin's turn about it, flexion).
+                Drive(sim, k.Pull, thigh, shin, pull > 1e-4f ? pull : 0f, 0, 0, 1);
             }
+        }
+
+        // A servo between the long shin (A) and the thigh (B) about the bases' Z, open until a step sets it.
+        private static void AddKneeServo(BepuSimulation sim, LegServo servo, BodyHandle shin, BodyHandle thigh,
+            Quaternion basisA, Quaternion basisB)
+        {
+            servo.Description = new TwistServo
+            {
+                LocalBasisA = basisA,
+                LocalBasisB = basisB,
+                TargetAngle = 0,
+                SpringSettings = new SpringSettings(1, 1),
+                ServoSettings = new ServoSettings(float.MaxValue, 0, 0),
+            };
+            servo.Handle = sim.Solver.Add(shin, thigh, servo.Description);
+            servo.Open = true;
         }
 
         // One bound; 1 when the start pose was past it and it was opened.
