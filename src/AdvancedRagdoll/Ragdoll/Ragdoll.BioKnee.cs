@@ -25,6 +25,12 @@ namespace AdvancedRagdoll;
 //     the knee straightening servo are not built under Biomechanics (RigBuild).
 //   - A start pose past any bound is admitted (pose + 0.05 rad), and that bound closes again only as the joint itself
 //     comes back (BioKneeGeometry.Ratchet, every step). Nothing here depends on time.
+//   - The long shin turns about its own axis (the screw-home): its hinge on the short segment is a swivel hinge (flexion
+//     and the shank's own axis), and its axial rotation on the thigh, measured from the reference pose at the knee's
+//     present flexion, has a range that opens with flexion (BioKneeGeometry.AxialRange). The range is a hard stop that,
+//     as the knee extends and the range narrows, follows only as far as the shank has come back (the ratchet: the stop
+//     never pushes); the passive tissue's wall at the range (PassiveTissue.Wall, a few N m at the bound) turns it back,
+//     and the wall's pull on the knee angle (the range is a function of it) makes the pair one potential.
 // Inside the range the knee's passive tissue is Ragdoll.PassiveJoints.cs: the moment of Riener and Edrich (1999)
 // between the thigh and the long shin about this knee's axis and angle, with its two-joint coupling to hip and ankle,
 // the knee's viscosity and a hysteresis band; it resists extension progressively towards the hyperextension bound. The
@@ -32,7 +38,7 @@ namespace AdvancedRagdoll;
 public unsafe partial class Ragdoll
 {
     private void ResetKnee() => joints.ResetBioKnee();
-    private void StepKnee(float dt) => joints.StepBioKnee();
+    private void StepKnee(float dt) => joints.StepBioKnee(dt);
 
     private sealed partial class JointModel
     {
@@ -49,11 +55,16 @@ public unsafe partial class Ragdoll
 
         private readonly List<BioKneeBound> bioKneeBounds = new();
 
-        internal void ResetBioKnee() => bioKneeBounds.Clear();
+        internal void ResetBioKnee()
+        {
+            bioKneeBounds.Clear();
+            bioKneeTwists.Clear();
+        }
 
-        internal void StepBioKnee()
+        internal void StepBioKnee(float dt)
         {
             if (simulation is not { } sim) return;
+            StepBioKneeTwists(sim, dt);
             for (var i = 0; i < bioKneeBounds.Count; i++)
             {
                 var b = bioKneeBounds[i];
@@ -140,7 +151,7 @@ public unsafe partial class Ragdoll
             if (parentIndex < 0) return;
             var parentName = ctx.Bodies[parentIndex].Name;
             TryModelToBody(thighName, out var thighToBody, out var thighAxis);
-            TryModelToBody(bone, out _, out var childAxis);
+            TryModelToBody(bone, out var childToBody, out var childAxis);
             if (!TryModelToBody(parentName, out var parentToBody, out var parentAxis)) return;
             var n = BioKneeGeometry.KneeAxis(thighAxis, ModelForward);
             if (n == Vector3.Zero) return;
@@ -185,6 +196,7 @@ public unsafe partial class Ragdoll
             opened += AddBioKneeBound(sim, child, thigh, thighToBody, BioKneeGeometry.Fold(kt0, kf0, hi - MathF.PI / 2), MathF.PI / 2, spring);
             opened += AddBioKneeBound(sim, child, thigh, thighToBody, n, MathF.PI / 2 - lean + BioKneeGeometry.SidewaysSlack, spring);
             opened += AddBioKneeBound(sim, child, thigh, thighToBody, -n, MathF.PI / 2 + lean + BioKneeGeometry.SidewaysSlack, spring);
+            var twistLine = AddBioKneeTwist(sim, child, thigh, thighToBody, childToBody, n, kt0, kf0, childAxis, left, hingeSpring);
 
             // What the knee was handed over in, in the thigh's frame.
             var toWorld = Quaternion.Normalize(thighBody.Pose.Orientation * thighToBody);
@@ -201,7 +213,154 @@ public unsafe partial class Ragdoll
             log.Info($"Biomechanics knee {calfName}: range {Deg(lo):F0}..{Deg(hi):F0} deg, " +
                      $"start {Deg(theta):F1} deg lean {Deg(leanNow):F1} deg, {opened} bound(s) opened; " +
                      $"reference bend {Deg(thetaRef):F1} lean {Deg(lean):F1} deg, own bend axis {ownAxisOff:F0} deg off n; " +
-                     $"stops {frequency:F0} Hz on I={1 / inverseMoment:F4} kg m2 (k {k:F0} N m/rad, mass {mass:F1} kg; short segment on the thigh I={segment:F5} kg m2)");
+                     $"stops {frequency:F0} Hz on I={1 / inverseMoment:F4} kg m2 (k {k:F0} N m/rad, mass {mass:F1} kg; short segment on the thigh I={segment:F5} kg m2); {twistLine}");
+        }
+
+        // === The shank's axial rotation =============================================================================
+
+        // One knee's: the stop (a TwistLimit between the long shin and the thigh, its parent basis laid every step on the
+        // reference basis turned about the knee axis by the knee's flexion from the reference pose, then on the shin's axis)
+        // and the passive wall. Angles are external rotation positive (x = Sign * the solver's twist).
+        private sealed class BioKneeTwist
+        {
+            public ConstraintHandle Handle;
+            public TwistLimit Limit;
+            public BodyHandle Shin, Thigh;
+            public Quaternion ThighToBody;      // reference model space -> the thigh body
+            public Vector3 Axis, T0, F0;        // the knee axis and the theta frame, model space
+            public Quaternion Zero;             // the shin's reference basis, model space
+            public float ThetaRef, Sign, AtLimit;
+            public float HardExternal, HardInternal;  // the stop in force (radians, positive), ratcheted
+            public float WallExternal, WallInternal;  // what the start pose opened the wall to (0: nothing)
+        }
+
+        private readonly List<BioKneeTwist> bioKneeTwists = new();
+
+        /// <summary>
+        /// Whether the long shin of this knee hinge turns about its own axis under Biomechanics: the rig build then joins it
+        /// to its parent with a swivel hinge instead of a hinge, and AddBioKneeBounds adds its axial stop.
+        /// </summary>
+        internal bool BioKneeSwivels(string bone, SkeletonBoneRole role) =>
+            TryBioKneeLeg(bone, role, out _, out var calf) && calf && ctx.FindBodyHandle(skeletonProfile.Landmarks.Pelvis) != null;
+
+        // The stop and the wall of the long shin's axial rotation; returns the build line's part.
+        private string AddBioKneeTwist(BepuSimulation sim, BodyHandle shin, BodyHandle thigh, Quaternion thighToBody,
+            Quaternion shinToBody, Vector3 n, Vector3 t0, Vector3 f0, Vector3 shinAxis, bool left, SpringSettings spring)
+        {
+            if (ctx.FindBodyHandle(skeletonProfile.Landmarks.Pelvis) is not { } pelvis) return "no axial stop (no pelvis)";
+            var across = n - shinAxis * Vector3.Dot(n, shinAxis);
+            if (across.LengthSquared() < 1e-4f) return "no axial stop (shin along the knee axis)";
+            var zero = CreateTwistBasis(shinAxis, Vector3.Normalize(across));
+            var thighBody = sim.Bodies.GetBodyReference(thigh);
+            var shinBody = sim.Bodies.GetBodyReference(shin);
+            var toWorld = Quaternion.Normalize(thighBody.Pose.Orientation * thighToBody);
+            var nWorld = Vector3.Transform(n, toWorld);
+            // External rotation turns the toes outwards: a turn about the shank's axis (knee to ankle) by +phi moves the toes
+            // (t0 x n, forwards) towards -n, so it is external where the leg's outside is -n. The solver's twist is -phi.
+            var outside = Vector3.Dot(thighBody.Pose.Position - sim.Bodies.GetBodyReference(pelvis).Pose.Position, nWorld);
+            var k = new BioKneeTwist
+            {
+                Shin = shin, Thigh = thigh, ThighToBody = thighToBody, Axis = n, T0 = t0, F0 = f0, Zero = zero,
+                ThetaRef = BioKneeGeometry.Theta(shinAxis, t0, f0),
+                Sign = outside >= 0 ? 1f : -1f,
+                AtLimit = BioKneeGeometry.AxialMomentAtBound * (ctx.TotalMass > 0 ? ctx.TotalMass : RagdollTuning.BodyMass) /
+                          BioKneeGeometry.AxialReferenceMass,
+            };
+            var localA = Quaternion.Normalize(shinToBody * zero);
+            var (theta, a, b, x) = MeasureKneeTwist(k, thighBody, shinBody, localA);
+            if (!float.IsFinite(x)) return "no axial stop (twist undefined)";
+            var (external, internalRange) = BioKneeGeometry.AxialRange(MathF.Max(0f, theta));
+            k.HardExternal = MathF.Max(external, x + BioKneeGeometry.StartMargin);
+            k.HardInternal = MathF.Max(internalRange, -x + BioKneeGeometry.StartMargin);
+            k.WallExternal = x > external ? x + BioKneeGeometry.StartMargin : 0f;
+            k.WallInternal = -x > internalRange ? -x + BioKneeGeometry.StartMargin : 0f;
+            k.Limit = new TwistLimit
+            {
+                LocalBasisA = localA,
+                LocalBasisB = Quaternion.Normalize(Quaternion.Inverse(thighBody.Pose.Orientation) * b),
+                SpringSettings = spring,
+            };
+            SetKneeTwistBounds(k);
+            k.Handle = sim.Solver.Add(shin, thigh, k.Limit);
+            bioKneeTwists.Add(k);
+            return $"shank axial {Deg(x):F1} deg external at {Deg(theta):F0} deg flexion, range -{Deg(internalRange):F0}..{Deg(external):F0}" +
+                   (x > external || -x > internalRange ? " (opened)" : "") + $", wall {k.AtLimit:F1} N m";
+        }
+
+        // The knee angle, the two world bases and the external rotation x.
+        private static (float Theta, Quaternion A, Quaternion B, float X) MeasureKneeTwist(BioKneeTwist k, BodyReference thigh,
+            BodyReference shin, Quaternion localA)
+        {
+            var toWorld = Quaternion.Normalize(thigh.Pose.Orientation * k.ThighToBody);
+            var s = Vector3.Transform(Vector3.UnitY, shin.Pose.Orientation);
+            var theta = BioKneeGeometry.Theta(s, Vector3.Transform(k.T0, toWorld), Vector3.Transform(k.F0, toWorld));
+            var a = Quaternion.Normalize(shin.Pose.Orientation * localA);
+            var b = LayOn(a, Quaternion.Normalize(toWorld * Quaternion.CreateFromAxisAngle(k.Axis, theta - k.ThetaRef) * k.Zero));
+            return (theta, a, b, k.Sign * MeasureTwist(a, b));
+        }
+
+        private static void SetKneeTwistBounds(BioKneeTwist k)
+        {
+            k.Limit.MinimumAngle = k.Sign > 0 ? -k.HardInternal : -k.HardExternal;
+            k.Limit.MaximumAngle = k.Sign > 0 ? k.HardExternal : k.HardInternal;
+        }
+
+        private void StepBioKneeTwists(BepuSimulation sim, float dt)
+        {
+            for (var i = bioKneeTwists.Count - 1; i >= 0; --i)
+            {
+                var k = bioKneeTwists[i];
+                if (!sim.Solver.ConstraintExists(k.Handle)) { bioKneeTwists.RemoveAt(i); continue; }
+                var thigh = sim.Bodies.GetBodyReference(k.Thigh);
+                var shin = sim.Bodies.GetBodyReference(k.Shin);
+                if (!thigh.Awake && !shin.Awake) continue;
+                var (theta, a, b, x) = MeasureKneeTwist(k, thigh, shin, k.Limit.LocalBasisA);
+                if (!float.IsFinite(x)) continue;
+                var flexion = MathF.Max(0f, theta);
+                var (external, internalRange) = BioKneeGeometry.AxialRange(flexion);
+                const float m = BioKneeGeometry.StartMargin;
+
+                // The stop: the range, or as far as the shank has come back if the range narrowed past it (never pushes).
+                k.HardExternal = MathF.Max(external, MathF.Min(k.HardExternal, x + m));
+                k.HardInternal = MathF.Max(internalRange, MathF.Min(k.HardInternal, -x + m));
+                k.Limit.LocalBasisB = Quaternion.Normalize(Quaternion.Inverse(thigh.Pose.Orientation) * b);
+                SetKneeTwistBounds(k);
+                sim.Solver.ApplyDescription(k.Handle, k.Limit);
+
+                // The wall at the range (or at what the start pose opened, closing as a ratchet), about the shank's axis (x
+                // grows with a turn about -Sign * the shin's axis).
+                k.WallExternal = MathF.Min(k.WallExternal, MathF.Max(0f, x + m));
+                k.WallInternal = MathF.Min(k.WallInternal, MathF.Max(0f, -x + m));
+                var limitExternal = MathF.Max(external, k.WallExternal);
+                var limitInternal = MathF.Max(internalRange, k.WallInternal);
+                var rate = PassiveTissue.EndRangeRate;
+                // The moment at the bound grows with the range (BioKneeGeometry.MomentAtBound; AtLimit at 90 degrees of flexion,
+                // the literature's torque for the full rotation there): a fixed moment at the 3 degrees of a straight knee would be a
+                // stiffness of some 130 N m/rad on the shank's small axial inertia, which kept lying legs from coming to rest
+                // (replay, time to rest); the straight knee's lock is the stop's.
+                var outward = PassiveTissue.Wall(x, limitExternal,
+                    BioKneeGeometry.MomentAtBound(k.AtLimit, limitExternal, BioKneeGeometry.ExternalAt90), rate);
+                var inward = PassiveTissue.Wall(-x, limitInternal,
+                    BioKneeGeometry.MomentAtBound(k.AtLimit, limitInternal, BioKneeGeometry.InternalAt90), rate);
+                var moment = inward.Moment - outward.Moment;
+                // With the tissue's viscosity: the relaxed knee's from the pendulum test (LegViscosity, Ragdoll.PassiveJoints.cs;
+                // measured in flexion, taken for the knee's axial rotation too: a guess of the order).
+                Apply(thigh, shin, -k.Sign * Vector3.Transform(Vector3.UnitZ, a), moment, outward.Stiffness + inward.Stiffness,
+                    LegViscosity, 1, dt);
+
+                // The range is a function of the knee angle: the wall's pull on it, -dE/dlimit dlimit/dtheta (towards
+                // flexion, which widens the range), where the range itself is the wall's limit.
+                var pull = 0f;
+                if (external >= k.WallExternal)
+                    pull -= BioKneeGeometry.WallEnergySlope(x, external, k.AtLimit, rate, BioKneeGeometry.ExternalAt90) * BioKneeGeometry.AxialRangeSlope(flexion, true);
+                if (internalRange >= k.WallInternal)
+                    pull -= BioKneeGeometry.WallEnergySlope(-x, internalRange, k.AtLimit, rate, BioKneeGeometry.InternalAt90) * BioKneeGeometry.AxialRangeSlope(flexion, false);
+                if (pull > 1e-4f)
+                {
+                    var toWorld = Quaternion.Normalize(thigh.Pose.Orientation * k.ThighToBody);
+                    Apply(thigh, shin, Vector3.Normalize(Vector3.Transform(k.Axis, toWorld)), pull, 0, 0, 1, dt);
+                }
+            }
         }
 
         // One bound; 1 when the start pose was past it and it was opened.

@@ -399,6 +399,8 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     // The extensions registered on the controller that built this simulation (null for other simulations). An
     // object reference, so extensions registered after the simulation exists are seen.
     public RagdollExtensionSet? Extensions;
+    // The skeleton's own bodies under Biomechanics, for its contact materials (Ragdoll.BioContacts.cs; empty otherwise).
+    public BioContactParts? BioParts;
 
     // The simulation these callbacks serve (for reading body velocities in a contact).
     private BepuSimulation? contactWorld;

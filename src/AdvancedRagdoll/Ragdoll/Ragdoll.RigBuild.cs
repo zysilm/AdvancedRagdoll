@@ -161,6 +161,7 @@ public unsafe partial class Ragdoll
                 SoftBodyStaticCollision = settings.RagdollSoftTissueCollision,
                 Friction = RagdollTuning.Friction,
                 Config = settings,
+                BioParts = bioContactParts,
                 Extensions = extensionSet,
             },
             solverIterations, solverSubsteps, genericSkeleton, groundY);
@@ -1454,13 +1455,27 @@ public unsafe partial class Ragdoll
                         // Knee: one true rotational degree of freedom. AngularHinge owns the plane;
                         // TwistLimit owns the signed interval. There is no target angle and therefore
                         // no source that can pump a suspended shin toward straight.
-                        simulation.Solver.Add(rb.BodyHandle, parentHandle,
-                            new AngularHinge
-                            {
-                                LocalHingeAxisA = hingeAxisLocalChild,
-                                LocalHingeAxisB = hingeAxisLocalParent,
-                                SpringSettings = alignmentSpring,
-                            });
+                        // Biomechanics: the long shin also turns about its own axis (the screw-home, its stop
+                        // and wall in Ragdoll.BioKnee.cs): a swivel hinge, whose swivel axis is the shin as handed
+                        // over, made perpendicular to the knee axis so the first step moves nothing.
+                        var swivelAxisWorld = segDirWorld - hingeAxisWorld * Vector3.Dot(segDirWorld, hingeAxisWorld);
+                        if (bioKnee && swivelAxisWorld.LengthSquared() > 1e-4f && joints.BioKneeSwivels(rb.Name, boneDef.AnatomicalRole))
+                            simulation.Solver.Add(rb.BodyHandle, parentHandle,
+                                new AngularSwivelHinge
+                                {
+                                    LocalSwivelAxisA = NormalizeOrFallback(Vector3.Transform(
+                                        Vector3.Normalize(swivelAxisWorld), Quaternion.Inverse(childBodyRef.Pose.Orientation)), Vector3.UnitY),
+                                    LocalHingeAxisB = hingeAxisLocalParent,
+                                    SpringSettings = alignmentSpring,
+                                });
+                        else
+                            simulation.Solver.Add(rb.BodyHandle, parentHandle,
+                                new AngularHinge
+                                {
+                                    LocalHingeAxisA = hingeAxisLocalChild,
+                                    LocalHingeAxisB = hingeAxisLocalParent,
+                                    SpringSettings = alignmentSpring,
+                                });
 
                         // Biomechanics: the knee's bounds act on the whole knee instead of on each hinge, and it
                         // has no fold stop and no straightening servo (Ragdoll.BioKnee.cs).

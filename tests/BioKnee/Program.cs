@@ -161,6 +161,54 @@ var flexionRange = (GoldenHumanoid.Profile.RangeOfMotion["leg_b"].FlexionMax + G
     Check(spread < .5f, $"frame rate: the pushed knee ends at {ends[0]:F2} / {ends[1]:F2} / {ends[2]:F2} deg at 30 / 60 / 144 fps");
 }
 
+
+// === 4. The shank's axial rotation (screw-home) ======================================================================
+// The knee pushed into flexion (to its stop, past 90 degrees: the full axial range) or straight, with an axial torque of
+// 20 N m (about three times the wall's moment at the bound) outwards, then inwards. Measured by the test on the written
+// pose (ShankTwist); external = the toes turned away from the pelvis.
+{
+    float ext90 = BioKneeGeometry.ExternalAt90 * Deg, int90 = BioKneeGeometry.InternalAt90 * Deg, floor = BioKneeGeometry.AxialFloor * Deg;
+    var bent = RunRig("axial, bent", 100f, 0f, new[] { (1f, 0f, 90), (1f, 0f, 90) }, twists: new[] { 1f, -1f });
+    Console.WriteLine($"     axial, bent: theta {bent.PhaseMin[0]:F0}..{bent.PhaseMax[0]:F0} deg; external {bent.PhaseMaxTwist[0]:F1}, internal {-bent.PhaseMinTwist[1]:F1} deg; lean {bent.MaxLean:F1}");
+    Check(MathF.Abs(bent.PhaseMaxTwist[0] - ext90) < 3f, $"axial: bent, pushed outwards, the shank turned {bent.PhaseMaxTwist[0]:F1} deg (range {ext90:F0}, within 3)");
+    Check(MathF.Abs(-bent.PhaseMinTwist[1] - int90) < 3f, $"axial: bent, pushed inwards, the shank turned {-bent.PhaseMinTwist[1]:F1} deg (range {int90:F0}, within 3)");
+    Check(bent.PhaseMaxTwist[0] > -bent.PhaseMinTwist[1], "axial: external rotation exceeds internal");
+    Check(bent.MaxLean < 2f + 3f, $"axial: twisting does not lean the shank sideways ({bent.MaxLean:F2} deg, under 5)");
+    Check(bent.FirstTwistMove < 1f && bent.FirstMove < 1f, $"axial: the first frame moved the shank {bent.FirstTwistMove:F2} deg about itself, the knee {bent.FirstMove:F2}");
+
+    var straight = RunRig("axial, straight", 0f, 0f, new[] { (-1f, 0f, 90), (-1f, 0f, 90) }, twists: new[] { 1f, -1f });
+    Console.WriteLine($"     axial, straight: theta {straight.PhaseMin[0]:F1}..{straight.PhaseMax[0]:F1} deg; external {straight.PhaseMaxTwist[0]:F1}, internal {-straight.PhaseMinTwist[1]:F1} deg");
+    // Locked: the floor, plus the stop's give under 20 N m on the light shank (4 degrees; about three times the 1 degree it
+    // gives bent, where the thigh's inertia about the shank's axis takes part).
+    Check(straight.PhaseMaxTwist[0] < floor + 4f && -straight.PhaseMinTwist[1] < floor + 4f,
+        $"axial: straight, the shank turns {straight.PhaseMaxTwist[0]:F1} out / {-straight.PhaseMinTwist[1]:F1} in (locked: under {floor + 4f:F0})");
+
+    // Every frame of the bent pushes: never past the range of the knee angle it is at (3 degrees of deflection).
+    var worst = 0f;
+    foreach (var (theta, twist) in bent.Samples)
+    {
+        var (e, i) = BioKneeGeometry.AxialRange(MathF.Max(0f, theta / Deg));
+        worst = MathF.Max(worst, MathF.Max(twist - e * Deg, -twist - i * Deg));
+    }
+    Check(worst < 3f, $"axial: never past the range of the knee angle it is at ({worst:F2} deg over)");
+
+    // Screw-home: turned out at the stop, then pushed straight with no axial torque: the shank turns back as the knee
+    // extends (the wall), and the stop never throws it (the knee's largest frame step stays a limb's).
+    var home = RunRig("screw-home", 100f, 0f, new[] { (1f, 0f, 60), (-1f, 0f, 120) }, twists: new[] { 1f, 0f });
+    Console.WriteLine($"     screw-home: {home.PhaseMaxTwist[0]:F1} deg out at {home.PhaseMax[0]:F0} deg flexion -> {home.EndTwist:F1} deg at {home.EndTheta:F1}");
+    Check(home.EndTheta < 10f && home.EndTwist < floor + 3f, $"screw-home: straightened ({home.EndTheta:F1} deg), the shank came back to {home.EndTwist:F1} deg (under {floor + 3f:F0})");
+
+    // A start pose turned past the range: the stop opens to hold it (nothing turns it further out), the wall turns it back
+    // into the range (no axial torque for half a second), and the stop closes as a ratchet.
+    var start = RunRig("axial start", 100f, 0f, new[] { (1f, 0f, 30), (1f, 0f, 90), (1f, 0f, 120) }, startTwist: 35f,
+        twists: new[] { 0f, -1f, 1f });
+    Console.WriteLine($"     axial start: {start.StartTwist:F1} deg, inwards to {start.PhaseMinTwist[1]:F1}, outwards again to {start.PhaseMaxTwist[2]:F1}");
+    var settled = start.Samples[Math.Min(29, start.Samples.Count - 1)].Twist;
+    Check(start.PhaseMaxTwist[0] <= 35f + 3f && settled < ext90 + 3f,
+        $"axial ratchet: handed over 35 deg out, never further out (at most {start.PhaseMaxTwist[0]:F1}), back in the range after half a second ({settled:F1})");
+    Check(start.PhaseMaxTwist[2] < ext90 + 3f, $"axial ratchet: turned back and pushed out again, it stops at {start.PhaseMaxTwist[2]:F1} deg (range {ext90:F0})");
+}
+
 Console.WriteLine(failures == 0 ? "PASS" : $"FAILED ({failures})");
 return failures == 0 ? 0 : 1;
 
@@ -204,12 +252,13 @@ static float StaticDeflection(float inertia, float frequency, float damping, flo
 // The rig hung from the chest, its left knee handed over at startTheta (and leaning startLean towards +n); each phase
 // pushes the knee for its number of 60 Hz frames' worth of time with a torque pair of (flex, side) x m g 0.1 m.
 RigResult RunRig(string name, float startTheta, float startLean, (float Flex, float Side, int Frames)[] phases, int fps = 60,
-    bool passive = false)
+    bool passive = false, float startTwist = 0f, float[]? twists = null)
 {
     var output = new Output();
     var skeleton = GoldenHumanoid.Skeleton(Actor, Stance.NarrowStraight);
     skeleton.Reference = ParentRelative(skeleton);
-    var n0 = PoseKnee(skeleton, "_l", startTheta, startLean);
+    var shankReference = Vector3.Normalize(skeleton.ModelPosition(skeleton.Index("leg_d_l")) - skeleton.ModelPosition(skeleton.Index("leg_c_l")));
+    var n0 = PoseKnee(skeleton, "_l", startTheta, startLean, startTwist, out var externalSign);
     skeleton.RootTransform = new RootTransform(new Vector3(0f, 2f, 0f), Quaternion.Identity, Vector3.One);
     var skeletons = new SyntheticSkeletons();
     skeletons.ByActor[Actor] = skeleton;
@@ -231,11 +280,17 @@ RigResult RunRig(string name, float startTheta, float startLean, (float Flex, fl
     ragdoll.PassiveTissueOff = !passive;
     ragdoll.Activate(Actor, 0.05f, RagdollTriggerMode.FixedDelay);
 
-    var result = new RigResult { PhaseMin = new float[phases.Length], PhaseMax = new float[phases.Length], PhaseMaxLean = new float[phases.Length] };
+    var result = new RigResult
+    {
+        PhaseMin = new float[phases.Length], PhaseMax = new float[phases.Length], PhaseMaxLean = new float[phases.Length],
+        PhaseMinTwist = new float[phases.Length], PhaseMaxTwist = new float[phases.Length],
+    };
+    Array.Fill(result.PhaseMinTwist, float.PositiveInfinity);
+    Array.Fill(result.PhaseMaxTwist, float.NegativeInfinity);
     Array.Fill(result.PhaseMin, float.PositiveInfinity);
     Array.Fill(result.PhaseMax, float.NegativeInfinity);
     // The torque is applied once per fixed step by a step extension, so it does not depend on the frame rate.
-    var push = new KneePush(phases, n0);
+    var push = new KneePush(phases, n0, twists, externalSign);
     ragdoll.AddExtension(push);
     int? grab = null;
     var frameDt = 1f / fps;
@@ -257,15 +312,22 @@ RigResult RunRig(string name, float startTheta, float startLean, (float Flex, fl
             push.Active = true;
         }
         var (theta, lean) = Measure(ragdoll, s2, n0, push.Thigh0);
+        var twist = externalSign * ShankTwist(skeleton, n0, shankReference);
         if (float.IsNaN(result.StartTheta))
         {
             result.StartTheta = theta;
+            result.StartTwist = twist;
+            result.FirstTwistMove = MathF.Abs(twist - startTwist);
             result.StartLean = lean;
             result.FirstMove = MathF.Max(MathF.Abs(theta - startTheta), MathF.Abs(lean - startLean));
         }
         result.MinTheta = MathF.Min(result.MinTheta, theta);
         result.MaxTheta = MathF.Max(result.MaxTheta, theta);
         result.MaxLean = MathF.Max(result.MaxLean, MathF.Abs(lean));
+        result.PhaseMaxTwist[phase] = MathF.Max(result.PhaseMaxTwist[phase], twist);
+        result.PhaseMinTwist[phase] = MathF.Min(result.PhaseMinTwist[phase], twist);
+        result.Samples.Add((theta, twist));
+        result.EndTwist = twist;
         result.PhaseMin[phase] = MathF.Min(result.PhaseMin[phase], theta);
         result.PhaseMax[phase] = MathF.Max(result.PhaseMax[phase], theta);
         result.PhaseMaxLean[phase] = MathF.Max(result.PhaseMaxLean[phase], MathF.Abs(lean));
@@ -288,6 +350,24 @@ static (float Theta, float Lean) Measure(Ragdoll ragdoll, Simulation sim, Vector
     BioKneeGeometry.Frame(n, Vector3.Transform(Vector3.UnitY, thigh), out var t0, out var f0);
     var s = Vector3.Transform(Vector3.UnitY, shin);
     return (BioKneeGeometry.Theta(s, t0, f0) * (180f / MathF.PI), BioKneeGeometry.Lean(s, n) * (180f / MathF.PI));
+}
+
+// The shank's axial rotation on the thigh from the written pose (degrees, about the shank's reference direction knee to
+// ankle): the long shin's rotation on the thigh since the reference pose (the reference rotations are the identity, so
+// the written rotations are that), with its flexion about the knee axis taken off first (the angle the shank's
+// direction has turned about n), then its twist (swing-twist, the twist first).
+static float ShankTwist(SyntheticSkeleton skeleton, Vector3 n, Vector3 shankReference)
+{
+    var g = Quaternion.Normalize(Quaternion.Inverse(skeleton.Pose[skeleton.Index("leg_a_l")].Rotation) *
+                                 skeleton.Pose[skeleton.Index("leg_c_l")].Rotation);
+    var now = Vector3.Transform(shankReference, g);
+    var from = shankReference - n * Vector3.Dot(shankReference, n);
+    var to = now - n * Vector3.Dot(now, n);
+    var flexion = MathF.Atan2(Vector3.Dot(n, Vector3.Cross(from, to)), Vector3.Dot(from, to));
+    var q = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(n, -flexion) * g);
+    var along = q.X * shankReference.X + q.Y * shankReference.Y + q.Z * shankReference.Z;
+    var twist = 2 * MathF.Atan2(along, q.W) * (180f / MathF.PI);
+    return twist > 180f ? twist - 360f : twist < -180f ? twist + 360f : twist;
 }
 
 static object Context(Ragdoll ragdoll) =>
@@ -327,7 +407,8 @@ static BoneQs[] ParentRelative(SyntheticSkeleton skeleton)
 // Bends the knee (the short segment and everything below it, about the knee pivot) to the given knee angle from
 // straight, then leans the shank (the long shin and below, about its own top) off the knee's plane; returns the knee
 // axis (model space) the library derives from the reference pose.
-static Vector3 PoseKnee(SyntheticSkeleton skeleton, string side, float thetaDegrees, float leanDegrees)
+static Vector3 PoseKnee(SyntheticSkeleton skeleton, string side, float thetaDegrees, float leanDegrees, float twistDegrees,
+    out float externalSign)
 {
     int a = skeleton.Index("leg_a" + side), b = skeleton.Index("leg_b" + side), c = skeleton.Index("leg_c" + side),
         d = skeleton.Index("leg_d" + side), e = skeleton.Index("leg_e" + side);
@@ -340,7 +421,15 @@ static Vector3 PoseKnee(SyntheticSkeleton skeleton, string side, float thetaDegr
     Rotate(skeleton, b, new[] { b, c, d, e }, turn);
     var shinNow = Vector3.Normalize(skeleton.ModelPosition(d) - skeleton.ModelPosition(c));
     var leanAxis = Vector3.Normalize(Vector3.Cross(shinNow, n));
-    Rotate(skeleton, c, new[] { c, d, e }, Quaternion.CreateFromAxisAngle(leanAxis, leanDegrees * MathF.PI / 180f));
+    var leanTurn = Quaternion.CreateFromAxisAngle(leanAxis, leanDegrees * MathF.PI / 180f);
+    Rotate(skeleton, c, new[] { c, d, e }, leanTurn);
+    // External rotation turns the toes outwards. A turn by +phi about the shank (knee to ankle) moves the toes
+    // (shank x n, forwards) towards -n: external where the leg's outside (away from the pelvis) is -n.
+    var outside = skeleton.ModelPosition(a) - skeleton.ModelPosition(skeleton.Index("pelvis"));
+    externalSign = Vector3.Dot(outside, n) < 0 ? 1f : -1f;
+    var shank = Vector3.Normalize(skeleton.ModelPosition(d) - skeleton.ModelPosition(c));
+    var twistTurn = Quaternion.CreateFromAxisAngle(shank, externalSign * twistDegrees * MathF.PI / 180f);
+    Rotate(skeleton, c, new[] { c, d, e }, twistTurn);
     return n;
 }
 
@@ -382,6 +471,9 @@ internal sealed class RigResult
     public float[] PhaseMin = Array.Empty<float>(), PhaseMax = Array.Empty<float>(), PhaseMaxLean = Array.Empty<float>();
     public string Log = "";
     public List<float> Thetas = new();
+    public float StartTwist = float.NaN, FirstTwistMove, EndTwist;
+    public float[] PhaseMinTwist = Array.Empty<float>(), PhaseMaxTwist = Array.Empty<float>();
+    public List<(float Theta, float Twist)> Samples = new();
 }
 
 /// <summary>Biomechanics on (with the anatomical range of motion it implies); everything else off.</summary>
@@ -430,12 +522,14 @@ internal struct NoContacts : INarrowPhaseCallbacks
 /// flexion about the knee axis as the thigh carries it, sideways about the axis that leans the shank off the knee's
 /// plane. Each phase lasts its number of fixed steps; the last one goes on until the run stops.
 /// </summary>
-internal sealed class KneePush((float Flex, float Side, int Frames)[] phases, Vector3 n0) : AdvancedRagdoll.Bepu.IRagdollStepExtension
+internal sealed class KneePush((float Flex, float Side, int Frames)[] phases, Vector3 n0, float[]? twists, float externalSign)
+    : AdvancedRagdoll.Bepu.IRagdollStepExtension
 {
     public bool Active;
     public BodyHandle Thigh, Shin;
     public Quaternion Thigh0;
     public float Torque;
+    public const float TwistTorque = 20f;
     public int Phase;
     private int steps;
 
@@ -448,7 +542,10 @@ internal sealed class KneePush((float Flex, float Side, int Frames)[] phases, Ve
         var n = Vector3.Transform(n0, thigh.Pose.Orientation * Quaternion.Inverse(Thigh0));
         var s = Vector3.Transform(Vector3.UnitY, shin.Pose.Orientation);
         var side = Vector3.Normalize(Vector3.Cross(s, n));
-        var impulse = (n * p.Flex + side * p.Side) * Torque * dt;
+        var phase = Math.Min(Phase, phases.Length - 1);
+        // The axial push (external positive), a fixed torque: the shank's axial wall is a few N m, not body weight.
+        var twist = twists != null && phase < twists.Length ? twists[phase] * TwistTorque * externalSign : 0f;
+        var impulse = ((n * p.Flex + side * p.Side) * Torque + s * twist) * dt;
         thigh.Awake = true;
         shin.Awake = true;
         shin.ApplyAngularImpulse(impulse);

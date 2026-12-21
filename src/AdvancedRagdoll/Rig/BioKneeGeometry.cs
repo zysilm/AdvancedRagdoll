@@ -102,4 +102,82 @@ internal static class BioKneeGeometry
         var f = MathF.Sqrt(k * inverseMoment) / (2 * MathF.PI);
         return float.IsFinite(f) ? Math.Clamp(f, 1f, substepRate * .5f) : substepRate * .5f;
     }
+
+    // === The shank's axial rotation (screw-home) ===================================================================
+    //
+    // The tibia turns about its own axis on the femur by a range that is nearly nil in full extension (the screw-home
+    // lock) and opens with flexion, external rotation more than internal. Sources (web search 2026-12-21; the numbers
+    // here are within what they report, the shape between them a guess):
+    //  - unloaded cadaver knees: about 5 degrees of obligatory rotation in the first 10 degrees of flexion, then little to
+    //    45 degrees, about 20 degrees by 110 ("Tibiofemoral movement 1", J Bone Joint Surg Br 2000, PMID 11132285; authors
+    //    Iwaki, Pinskerova and Freeman from memory);
+    //  - knee-healthy subjects under 6 and 9 N m at 30, 60 and 90 degrees: external rotation 56-60 % of the total
+    //    (Lund University study, lup.lub.lu.se/record/2967321); Shoemaker and Markolf (1982) measured more rotation at 90
+    //    than at 20 degrees under 10 N m (from memory, via that study);
+    //  - 100 normal knees under anaesthesia: external rotation 15-70 degrees at 90 of flexion, about 9 more than at 30
+    //    (abstract only, orthobullets.com/evidence/1985992).
+    // Taken: 37 degrees in all at 90 degrees of flexion (the brief's 30-40), 22 external and 15 internal (59 % external);
+    // 3 each way in full extension (a guess: "nearly nil", the lock's laxity); linear in between and constant past 90 (a
+    // guess for the shape).
+
+    /// <summary>External and internal rotation of the shank at 90 degrees of flexion and beyond (radians).</summary>
+    internal const float ExternalAt90 = 22f * MathF.PI / 180f, InternalAt90 = 15f * MathF.PI / 180f;
+
+    /// <summary>The axial play each way in full extension (radians; a guess).</summary>
+    internal const float AxialFloor = 3f * MathF.PI / 180f;
+
+    /// <summary>The flexion at which the axial range is full.</summary>
+    internal const float AxialFullFlexion = MathF.PI / 2;
+
+    /// <summary>
+    /// The passive moment at the range's bound, N m for a 75 kg body (scaled with the body's mass): the laxity
+    /// studies above read the range at 6 to 10 N m; the lower end is taken.
+    /// </summary>
+    internal const float AxialMomentAtBound = 6f, AxialReferenceMass = 75f;
+
+    /// <summary>The shank's external and internal range (radians, both positive) at the knee angle theta.</summary>
+    internal static (float External, float Internal) AxialRange(float theta)
+    {
+        var s = Math.Clamp(theta / AxialFullFlexion, 0f, 1f);
+        return (AxialFloor + (ExternalAt90 - AxialFloor) * s, AxialFloor + (InternalAt90 - AxialFloor) * s);
+    }
+
+    /// <summary>d(range)/d(theta) of one side (external: true) at theta.</summary>
+    internal static float AxialRangeSlope(float theta, bool external) =>
+        theta > 0f && theta < AxialFullFlexion ? ((external ? ExternalAt90 : InternalAt90) - AxialFloor) / AxialFullFlexion : 0f;
+
+    /// <summary>
+    /// The energy of PassiveTissue.Wall from 0 to <paramref name="x"/> (J): its integral, so that the wall's pull on
+    /// whatever moves its limit is -dE/dlimit.
+    /// </summary>
+    internal static float WallEnergy(float x, float limit, float atLimit, float rate)
+    {
+        if (!(x > 0) || !(limit > 0) || !(atLimit > 0)) return 0f;
+        var floor = MathF.Exp(-rate * limit);
+        var scale = atLimit / (1 - floor);
+        float Inside(float y) => scale * ((MathF.Exp(rate * (y - limit)) - floor) / rate - y * floor);
+        if (x <= limit) return Inside(x);
+        var slope = PassiveTissue.EndRange(limit - 1e-4f, limit, 0, atLimit, rate).Stiffness;
+        var past = x - limit;
+        return Inside(limit) + atLimit * past + 0.5f * slope * past * past;
+    }
+
+    /// <summary>dE/dlimit of <see cref="WallEnergy"/>, its moment at the bound following the limit (<see cref="MomentAtBound"/>;
+    /// central difference of 1e-3 rad).</summary>
+    internal static float WallEnergySlope(float x, float limit, float atLimit, float rate, float fullRange = 0f)
+    {
+        const float h = 1e-3f;
+        var lo = MathF.Max(limit - h, 1e-4f);
+        var hi = limit + h;
+        return (WallEnergy(x, hi, MomentAtBound(atLimit, hi, fullRange), rate) -
+                WallEnergy(x, lo, MomentAtBound(atLimit, lo, fullRange), rate)) / (hi - lo);
+    }
+
+    /// <summary>
+    /// The wall's moment at a bound of <paramref name="limit"/>: <paramref name="atLimit"/> at the full range (the range
+    /// at 90 degrees of flexion) and in proportion below it (a guess), so the straight knee's 3 degrees are not a stiff
+    /// spring on the shank's small axial inertia; 0 for <paramref name="fullRange"/> leaves it at <paramref name="atLimit"/>.
+    /// </summary>
+    internal static float MomentAtBound(float atLimit, float limit, float fullRange) =>
+        fullRange > 0 ? atLimit * MathF.Min(1f, limit / fullRange) : atLimit;
 }

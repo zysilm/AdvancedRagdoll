@@ -37,6 +37,7 @@ public unsafe partial class Ragdoll
         ResetTorso();
         ResetShoulder();
         ResetFallResponse();
+        ResetContacts();
     }
 
     // The rig is built and physics starts.
@@ -44,6 +45,7 @@ public unsafe partial class Ragdoll
     {
         biomechanicsActive = true;
         BeginFallResponse();
+        BeginContacts();
     }
 
     // Every substep, before the solver.
@@ -55,6 +57,7 @@ public unsafe partial class Ragdoll
         StepTorso(dt);
         StepShoulder(dt);
         StepFallResponse(dt);
+        StepContacts(dt);
     }
 
     // === Shared by the subsystems ===================================================================================
