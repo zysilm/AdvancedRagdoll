@@ -19,6 +19,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using AdvancedRagdoll;
@@ -123,6 +124,36 @@ var flexionRange = (GoldenHumanoid.Profile.RangeOfMotion["leg_b"].FlexionMax + G
     Check(r.PhaseMaxLean[2] < 2f + 3f, $"ratchet: pushed back and out again, the lean stops at {r.PhaseMaxLean[2]:F1} deg (must stay under 5)");
 }
 {
+    // With the passive moments on, a knee handed over past its hyperextension bound is carried back into its range by
+    // the curves' extension resistance (Rig/PassiveLegMoments.cs; about 16 to 20 N m at the bound on this rig). It
+    // swings in as a damped pendulum (the hanging leg, the knee's viscosity and its joint friction): every swing of a
+    // degree or more smaller than the one before (it decays, it does not ring), still within 1 degree over the last half
+    // second, and at the pace of a limb, not a projectile: the swing stays in the first third of the range (under 60 degrees), far from the flexion stop.
+    var r = RunRig("hyperextended start, passive moments", startTheta: -20f, startLean: 0f, phases: new[] { (0f, 0f, 120) }, passive: true);
+    float maxStep = 0, peakTheta = float.NegativeInfinity, worstRatio = 0;
+    var extremes = new List<float> { r.Thetas[0] };
+    for (var i = 1; i < r.Thetas.Count; i++)
+    {
+        maxStep = MathF.Max(maxStep, MathF.Abs(r.Thetas[i] - r.Thetas[i - 1]));
+        peakTheta = MathF.Max(peakTheta, r.Thetas[i]);
+        // A turning point by more than 0.5 degrees from the last one.
+        if (i + 1 < r.Thetas.Count && (r.Thetas[i] - r.Thetas[i - 1]) * (r.Thetas[i + 1] - r.Thetas[i]) < 0 &&
+            MathF.Abs(r.Thetas[i] - extremes[^1]) > .5f)
+            extremes.Add(r.Thetas[i]);
+    }
+    for (var i = 2; i < extremes.Count; i++)
+        if (MathF.Abs(extremes[i] - extremes[i - 1]) >= 1f)
+            worstRatio = MathF.Max(worstRatio, MathF.Abs(extremes[i] - extremes[i - 1]) / MathF.Max(1e-3f, MathF.Abs(extremes[i - 1] - extremes[i - 2])));
+    var tail = r.Thetas.GetRange(Math.Max(0, r.Thetas.Count - 30), Math.Min(30, r.Thetas.Count));
+    var tailSpread = tail.Count > 0 ? tail.Max() - tail.Min() : float.NaN;
+    Console.WriteLine($"     passive: {r.StartTheta:F1} -> peak {peakTheta:F1} -> {r.EndTheta:F1} deg in 2 s, swings " +
+        string.Join(" / ", extremes.ConvertAll(x => x.ToString("F1"))) + $", largest frame step {maxStep:F2} deg ({maxStep * 60:F0} deg/s)");
+    Check(r.EndTheta > r.StartTheta + 5f && peakTheta > -5f, $"passive: handed over at {r.StartTheta:F1} deg, it came into the range (peak {peakTheta:F1}, end {r.EndTheta:F1} deg)");
+    Check(worstRatio < 1f, $"passive: a damped swing, each smaller than the one before (largest ratio {worstRatio:F2})");
+    Check(tailSpread < 1f, $"passive: still over the last half second (within {tailSpread:F2} deg)");
+    Check(peakTheta < 60f, $"passive: the swing stays far from the flexion stop (peak {peakTheta:F1} deg, under 60)");
+}
+{
     var ends = new List<float>();
     foreach (var fps in new[] { 30, 60, 144 })
         ends.Add(RunRig($"hyperextension push at {fps} fps", 0f, 0f, new[] { (-1f, 0f, 120) }, fps).EndTheta);
@@ -172,7 +203,8 @@ static float StaticDeflection(float inertia, float frequency, float damping, flo
 
 // The rig hung from the chest, its left knee handed over at startTheta (and leaning startLean towards +n); each phase
 // pushes the knee for its number of 60 Hz frames' worth of time with a torque pair of (flex, side) x m g 0.1 m.
-RigResult RunRig(string name, float startTheta, float startLean, (float Flex, float Side, int Frames)[] phases, int fps = 60)
+RigResult RunRig(string name, float startTheta, float startLean, (float Flex, float Side, int Frames)[] phases, int fps = 60,
+    bool passive = false)
 {
     var output = new Output();
     var skeleton = GoldenHumanoid.Skeleton(Actor, Stance.NarrowStraight);
@@ -195,6 +227,8 @@ RigResult RunRig(string name, float startTheta, float startLean, (float Flex, fl
         Scheduler = new InlineScheduler(),
         Build = new RagdollBuildInfo(false, true, "bio-knee"),
     }, NoCollapseProfiles.Instance, profile);
+    // The constraint alone unless asked: the passive moments of the legs (Ragdoll.PassiveJoints.cs) off.
+    ragdoll.PassiveTissueOff = !passive;
     ragdoll.Activate(Actor, 0.05f, RagdollTriggerMode.FixedDelay);
 
     var result = new RigResult { PhaseMin = new float[phases.Length], PhaseMax = new float[phases.Length], PhaseMaxLean = new float[phases.Length] };
@@ -236,6 +270,7 @@ RigResult RunRig(string name, float startTheta, float startLean, (float Flex, fl
         result.PhaseMax[phase] = MathF.Max(result.PhaseMax[phase], theta);
         result.PhaseMaxLean[phase] = MathF.Max(result.PhaseMaxLean[phase], MathF.Abs(lean));
         result.EndTheta = theta;
+        result.Thetas.Add(theta);
     }
     var finished = push.Phase >= phases.Length;
     foreach (var line in output.Problems) Console.WriteLine($"     {name}: {line}");
@@ -346,6 +381,7 @@ internal sealed class RigResult
     public float MinTheta = float.PositiveInfinity, MaxTheta = float.NegativeInfinity, MaxLean;
     public float[] PhaseMin = Array.Empty<float>(), PhaseMax = Array.Empty<float>(), PhaseMaxLean = Array.Empty<float>();
     public string Log = "";
+    public List<float> Thetas = new();
 }
 
 /// <summary>Biomechanics on (with the anatomical range of motion it implies); everything else off.</summary>

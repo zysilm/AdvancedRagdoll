@@ -25,8 +25,10 @@ namespace AdvancedRagdoll;
 //     the knee straightening servo are not built under Biomechanics (RigBuild).
 //   - A start pose past any bound is admitted (pose + 0.05 rad), and that bound closes again only as the joint itself
 //     comes back (BioKneeGeometry.Ratchet, every step). Nothing here depends on time.
-// Until the passive moments come (plan item 3), the knee has no extension resistance inside its range: inside it,
-// its angle is decided by gravity, contact and the joints' own friction alone, as the elbow's is.
+// Inside the range the knee's passive tissue is Ragdoll.PassiveJoints.cs: the moment of Riener and Edrich (1999)
+// between the thigh and the long shin about this knee's axis and angle, with its two-joint coupling to hip and ankle,
+// the knee's viscosity and a hysteresis band; it resists extension progressively towards the hyperextension bound. The
+// stops here stay the wall at the bounds.
 public unsafe partial class Ragdoll
 {
     private void ResetKnee() => joints.ResetBioKnee();
