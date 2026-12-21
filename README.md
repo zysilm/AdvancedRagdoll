@@ -1,20 +1,47 @@
+<p align="center"><img src="docs/images/logo.svg" width="128" alt="AdvancedRagdoll logo"></p>
+
 # AdvancedRagdoll
+
+[![NuGet](https://img.shields.io/nuget/vpre/AdvancedRagdoll?label=NuGet)](https://www.nuget.org/packages/AdvancedRagdoll)
+[![NuGet downloads](https://img.shields.io/nuget/dt/AdvancedRagdoll?label=downloads)](https://www.nuget.org/packages/AdvancedRagdoll)
+[![CI](https://github.com/zysilm/AdvancedRagdoll/actions/workflows/ci.yml/badge.svg)](https://github.com/zysilm/AdvancedRagdoll/actions/workflows/ci.yml)
+[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
+[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/8.0)
 
 Ragdoll physics for .NET games, built on [BepuPhysics 2](https://github.com/bepu/bepuphysics2).
 
-A `Ragdoll` belongs to one character. It builds rigid bodies and joints from the character's skeleton (a hand-tuned
-humanoid table from a skeleton profile, or a rig generated from the skeleton's own bones), waits for the moment
-physics should take over from the death animation, carries the animation's velocity into the bodies, lands on the
-game's ground (and floats in water), and writes the simulated pose back to the skeleton every frame.
+- **Biomechanical body**: joints, tissue and muscle tone modelled on human anatomy
+- **Grab, drag and hang** a body by any bone
+- **Water**: buoyancy and floating
+- **Exact ground**: lands on the game's own terrain
+- **Seamless takeover** from the death animation, keeping its motion
+- **Any skeleton**: a humanoid profile, or a rig generated automatically
 
-It started as the ragdoll of a game plugin and is used there; nothing in the library depends on that game.
+<p align="center"><img src="docs/images/fall-standing.svg" width="720" alt="Two stick figures collapse from the same standing pose; left with Biomechanics off, right with it on"></p>
 
-> **Status: 0.1, pre-release.** The public API is small and may still change. The library depends on a beta of
-> BepuPhysics (2.5.0-beta.22), which only targets .NET 8, so the library needs .NET 8 or later.
+<sub>The same fall simulated twice from the same standing pose: Biomechanics off (left) and on (right).</sub>
+
+<p align="center"><img src="docs/images/fall-kneeling.svg" width="720" alt="Two stick figures that knelt in their death animation fall forward; left with Biomechanics off, right with it on"></p>
+
+<sub>A death animation that drops to the knees, then physics from the kneeling pose: Biomechanics off (left) and on (right).</sub>
+
+<p align="center"><img src="docs/images/hang-drop.svg" width="720" alt="Two stick figures hung by both wrists from the same points, then dropped; left with Biomechanics off, right with it on"></p>
+
+<sub>The same body hung by both wrists from the same two points, then let go: Biomechanics off (left) and on (right).</sub>
+
+About the clips: [docs/HUMAN_MODEL.md](docs/HUMAN_MODEL.md#about-the-clips).
+
+## Install
+
+```
+dotnet add package AdvancedRagdoll
+```
+
+.NET 8 or later; depends on BepuPhysics 2.
 
 ## Use
 
-A character and a ground plane, in about twenty lines:
+A character and your ground, in about twenty lines:
 
 ```csharp
 using System.Numerics;
@@ -24,11 +51,12 @@ using AdvancedRagdoll.SkeletonProfiles;
 
 // Once: the skeleton (bone names, parent indices, parent-local reference pose) and the ground.
 var skeleton = new ArraySkeleton(boneNames, parentIndices, referencePose);
-var world = new DelegateWorldQuery((Vector3 origin, Vector3 direction, float max, out RayHit hit) =>
+DelegateWorldQuery.RaycastFunc raycast = (Vector3 origin, Vector3 direction, float max, out RayHit hit) =>
 {
     hit = default;
     return MyGame.Physics.Raycast(origin, direction, max, out hit.Point, out hit.Normal, out hit.Distance);
-});
+};
+var world = new DelegateWorldQuery(raycast);
 var ragdoll = new Ragdoll(new RagdollHost { Skeleton = skeleton, World = world, Actor = myActor }, SkeletonProfile.Auto());
 
 // When the character dies.
@@ -50,65 +78,68 @@ ragdoll.Deactivate();
 ragdoll.Dispose();
 ```
 
-`myActor` implements `IRagdollActor`: an `ActorId`, whether the character still exists, its fidelity (`Primary` for
-the one the camera follows), its facing, and three notifications. The one that matters is `OnPhysicsStarted`: stop
-the character's animation there, or the animation overwrites the pose the ragdoll writes. `OnDeactivated` hands the
-body back.
+`tests/LibrarySample` runs this against a hand-made 22-bone humanoid on a flat plane.
 
-`tests/LibrarySample` runs essentially this (a fixed skeleton instead of an animated
-character, a flat plane instead of a game's raycast) against a hand-made 22-bone humanoid: it falls, lands, settles,
-and does the same thing twice; and when the character vanishes and is activated again, physics starts again.
+### What a host implements
 
-### Conventions
+| Interface | What it gives the ragdoll |
+| --- | --- |
+| `ISkeletonPose` | bone names, parent indices and the reference pose; reads and writes the model-space pose in batches. `ArraySkeleton` is a ready-made one over arrays. |
+| `IWorldQuery` | a ray against the static world; optionally the ground triangles in a box and the water surface. `DelegateWorldQuery` wraps delegates; `DelegateWorldQuery.FlatGround(y)` is a plane. |
+| `IRagdollActor` | the character's `Id`, whether it still exists, its fidelity (`Primary` for the one the camera follows), its facing, the dominant animation, and three notifications. Stop the character's animation in `OnPhysicsStarted`, or it overwrites the pose the ragdoll writes; `OnDeactivated` hands the body back. |
+| `IRagdollSettingsSource` (optional) | `RagdollSettings` once per activation and `RagdollLiveSettings` every step. `FixedRagdollSettings` holds fixed values. |
+| `IRagdollLog` (optional) | log lines. |
 
-- World **Y up**, metres, seconds, radians, `System.Numerics`.
-- Poses are in **model space** (relative to the skeleton root); `RootTransform` maps model space to world space. A
-  reference pose is parent-local. An engine with only local-space poses converts in its adapter
-  (`ArraySkeleton.ToModelSpace` composes a local pose).
-- The skeleton is read and written **in batches**: `Step` reads each skeleton part once
-  (`ISkeletonPose.TryReadModelPose`), `WritePose` writes each part at most once, only the bones that changed.
-- A character is an opaque `ActorId`; the library never interprets it.
+### When physics takes over
 
-### The skeleton profile
+`Activate` takes a start trigger and a delay. `FixedDelay` waits the delay; the other triggers watch the death
+animation or the body and use the delay as their fallback.
 
-The constructor takes a `SkeletonProfile`. `SkeletonProfile.Auto()` generates a rig for any skeleton: a body for
-every bone that owns a long enough segment, ball joints between them. A humanoid profile (bone names for the
-landmarks, a bone table with shapes, masses and joint limits, ranges of motion, a mass budget) gives the hand-tuned
-humanoid rig to every skeleton that has the profile's signature bones; others still get the generated rig.
+```csharp
+ragdoll.Activate(new RagdollActivation(RagdollTriggerMode.FixedDelay, Delay: 0.3f));       // 0.3 s after death
+ragdoll.Activate(new RagdollActivation(RagdollTriggerMode.AnimationNinetyPercent, Delay: 2f)); // 90 % into the death animation
+ragdoll.Activate(new RagdollActivation(RagdollTriggerMode.Landed, Delay: 2f));              // once the body has come down
+```
 
-`SkeletonProfile.Auto()` names no bones, so it has no pelvis landmark: the triggers that watch the height of the
-body's middle (`FallingFastest`, `Landed`) never see it. They then start physics when the death animation ends (if
-`IRagdollActor.TryGetAnimationSample` reports one), and otherwise after the activation's `Delay` (at least one
-second). Use `FixedDelay` or the animation triggers with `Auto()`.
+The animation triggers need `IRagdollActor.TryGetAnimationSample`; `FallingFastest` and `Landed` need a profile that
+names the pelvis (see [docs/USAGE.md](docs/USAGE.md#the-skeleton-profile)).
 
-### Settings
+### Biomechanics, exact ground and water
 
-`RagdollHost.Settings` (an `IRagdollSettingsSource`) hands out two things: `RagdollSettings`, taken once per
-activation (anatomical ranges of motion, the knee buckle, the exact ground), and `RagdollLiveSettings`, read at the
-start of every step (water, verbose logging). Without one, the defaults apply.
+```csharp
+var settings = new FixedRagdollSettings(
+    new RagdollSettings { Biomechanics = true, ExactGround = true },
+    new RagdollLiveSettings { Water = RagdollWaterMode.DenseLiquid });
+var host = new RagdollHost { Skeleton = skeleton, World = world, Actor = myActor, Settings = settings };
+var ragdoll = new Ragdoll(host, myHumanoidProfile);
+```
 
-## Threading
+- **Biomechanics** acts on the humanoid rig, so it needs a humanoid `SkeletonProfile`; it also turns on the
+  anatomical ranges of motion.
+- **Exact ground** (on by default) lays the `Primary` ragdoll on the world's own ground triangles, where the world
+  hands them out:
 
-- A `Ragdoll` is **not thread-safe**. `Activate`, `Step`, `WritePose`, `Deactivate` and `Dispose` must run on one
-  thread, or the host must serialise them.
-- The host callbacks (`ISkeletonPose`, `IWorldQuery`, `IRagdollActor`, `IRagdollSettingsSource`, `IRagdollLog`) are
-  called on that thread, from inside those calls.
-- Each ragdoll has its own BepuPhysics simulation, but ragdolls share some process-wide state (a random source and
-  cost counters): drive all of them from the same thread.
+  ```csharp
+  var world = new DelegateWorldQuery(raycast,
+      groundTriangles: (min, max, triangles, maxTriangles) => MyGame.Physics.CollectTriangles(min, max, triangles, maxTriangles));
+  ```
 
-## Extension points
+- **Water** (on by default; `DenseLiquid` floats higher, `Off` ignores water) floats a body where the world reports
+  a water surface:
 
-The library has extension points that reach into the BepuPhysics simulation (a step hook and a contact hook). In 0.1
-they are internal: not part of the public API, and not covered by any compatibility promise when they open up.
+  ```csharp
+  var world = new DelegateWorldQuery(raycast,
+      water: (Vector3 position, float above, float below, out float surfaceY) => MyGame.Water.TryGetSurface(position, out surfaceY));
+  ```
 
-## Repository
+Conventions, the skeleton profile and threading: [docs/USAGE.md](docs/USAGE.md).
 
-The library's source is in `src/AdvancedRagdoll/`, the sample and the offline tests (each its own project) in `tests/`,
-and notes on how the library is put together in `docs/ARCHITECTURE.md`.
+## Documentation
+
+[docs/USAGE.md](docs/USAGE.md) (conventions, skeleton profile, threading) ·
+[docs/HUMAN_MODEL.md](docs/HUMAN_MODEL.md) (the body model and its sources) ·
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the library is put together)
 
 ## License
 
-[Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/). You may use the library from closed-source code; if you
-change one of its files and distribute the result, that file stays under the MPL and its source must be available.
-
-BepuPhysics, the only dependency, is Apache-2.0.
+[Mozilla Public License 2.0](LICENSE); BepuPhysics is Apache-2.0.
