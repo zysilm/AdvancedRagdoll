@@ -19,7 +19,7 @@ namespace AdvancedRagdoll;
 //                                                           TryShoulderTwistTrim (from the twist recovery)
 //   contacts and friction         Ragdoll.BioContacts.cs    RagdollNarrowPhaseCallbacks.BioMeshPieceContact,
 //                                                           BioSelfContact, BioGroundContact
-//   grabs                         Ragdoll.BioGrab.cs        Grab.ShareBioGrips, ShapeBioGrip
+//   grabs                         Ragdoll.BioGrab.cs        Grab.ShareBioGrips, ShapeBioGrip, ReleaseBioGrip, StepBioReleases, ForgetBioGrips
 //
 // Everything here is velocity impulses, constraint descriptions or contact materials; nothing assigns a pose.
 public unsafe partial class Ragdoll

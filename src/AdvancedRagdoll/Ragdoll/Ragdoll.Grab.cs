@@ -314,6 +314,7 @@ public unsafe partial class Ragdoll
 
         private readonly SimulationContext ctx;
         private readonly Dictionary<int, GrabSlot> grabSlots = new();
+        private readonly List<Vector3> gripTargets = new();
 
         internal Grab(SimulationContext ctx) { this.ctx = ctx; }
 
@@ -413,15 +414,20 @@ public unsafe partial class Ragdoll
         internal void Drive(float dt, bool standingActive)
         {
             var simulation = ctx.Simulation;
+            StepBioReleases(dt);
             if (grabSlots.Count == 0 || simulation == null) return;
 
             // The standing support owns the whole rig when it is up; leave the body to it.
             if (standingActive) return;
 
-            var share = ShareBioGrips();
+            // Every grip's target first, so the grips can be weighed against each other before any is submitted.
+            gripTargets.Clear();
+            foreach (var slot in grabSlots.Values) gripTargets.Add(AdvanceGrabTarget(slot, dt));
+            var share = ShareBioGrips(gripTargets, dt);
+            var index = 0;
             foreach (var slot in grabSlots.Values)
             {
-                var target = AdvanceGrabTarget(slot, dt);
+                var target = gripTargets[index++];
 
                 if (slot.ServoActive)
                 {
@@ -495,7 +501,7 @@ public unsafe partial class Ragdoll
             {
                 try
                 {
-                    simulation.Solver.Remove(slot.ConstraintHandle);
+                    if (!ReleaseBioGrip(slot)) simulation.Solver.Remove(slot.ConstraintHandle);
                 }
                 catch { }
             }
@@ -531,6 +537,7 @@ public unsafe partial class Ragdoll
         internal void Teardown()
         {
             grabSlots.Clear();
+            ForgetBioGrips();
             SuspendedNpcAddress = nint.Zero;
         }
     }
