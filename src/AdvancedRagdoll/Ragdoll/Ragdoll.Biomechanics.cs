@@ -10,7 +10,7 @@ namespace AdvancedRagdoll;
 // Biomechanics (HostSettings.Biomechanics, humanoid rigs only). Each subsystem lives in its own file; the stepping,
 // the rig build and the joint code reach it only through these entry points, so they do not change with it:
 //
-//   knee                          Ragdoll.BioKnee.cs        JointModel.AddBioKnee (rig build, knee hinge); ResetKnee, StepKnee
+//   knee                          Ragdoll.BioKnee.cs        JointModel.TryBioKneeAxis / AddBioKneeBounds (rig build, knee hinges); ResetKnee, StepKnee
 //   passive moments, limit        Ragdoll.PassiveJoints.cs  JointModel.AddRecoverableSwing / AddRecoverableTwist /
 //     recovery                                              RegisterHip (rig build, joints); ResetPassiveJoints, StepPassiveJoints
 //   tone and falling              Ragdoll.FallResponse.cs   ResetFallResponse, BeginFallResponse, StepFallResponse

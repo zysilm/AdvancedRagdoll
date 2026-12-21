@@ -1330,6 +1330,10 @@ public unsafe partial class Ragdoll
                         flexionDirectionWorld = joints.ComputeHingeForward(
                             boneDef.AnatomicalRole, hingeAxisWorld, parentSegDir, segDirWorld, frame.Forward);
                     }
+                    // Biomechanics: both hinges of a split knee turn about the one knee axis (Ragdoll.BioKnee.cs).
+                    var bioKnee = joints.TryBioKneeAxis(rb.Name, boneDef.AnatomicalRole, out var bioKneeAxis);
+                    if (bioKnee)
+                        hingeAxisWorld = bioKneeAxis;
                     var elbowHinge = boneDef.AnatomicalRole == SkeletonBoneRole.Elbow || IsForearmBone(skeletonProfile, rb.Name);
                     if (elbowHinge)
                     {
@@ -1363,10 +1367,6 @@ public unsafe partial class Ragdoll
                     // Signed hinge boundaries stay firm and passive. Soft swing limits are deliberately
                     // ball-only; applying them here would soften knee hyperextension.
                     var passiveLimitSpring = new SpringSettings(RagdollTuning.LimitSpringFrequency, 1.5f);
-                    // Biomechanics: the knee across its two hinges (Ragdoll.BioKnee.cs).
-                    joints.AddBioKnee(rb.Name, rb.BodyHandle, boneDef.AnatomicalRole, parentBoneName,
-                        segDirWorld, hingeAxisWorld, flexionDirectionWorld);
-
                     if (elbowHinge)
                     {
                         // The elbow is a two-coordinate joint in this one-bone forearm rig: flexion
@@ -1450,21 +1450,28 @@ public unsafe partial class Ragdoll
                                 SpringSettings = alignmentSpring,
                             });
 
-                        // TwistLimit measures parent B relative to child A. Reversing the measurement
-                        // axis makes anatomical flexion positive for the axis convention above.
-                        var childFlexionBasis = CreateTwistBasis(-hingeAxisWorld, segDirWorld);
-                        var parentFlexionBasis = CreateTwistBasis(-hingeAxisWorld, parentSegDir);
-                        simulation.Solver.Add(rb.BodyHandle, parentHandle,
-                            new TwistLimit
-                            {
-                                LocalBasisA = Quaternion.Normalize(
-                                    Quaternion.Inverse(childBodyRef.Pose.Orientation) * childFlexionBasis),
-                                LocalBasisB = Quaternion.Normalize(
-                                    Quaternion.Inverse(parentBodyRef.Pose.Orientation) * parentFlexionBasis),
-                                MinimumAngle = DegreesToRadians(toeHinge ? -10f : -5f),
-                                MaximumAngle = DegreesToRadians(toeHinge ? 45f : 145f),
-                                SpringSettings = passiveLimitSpring,
-                            });
+                        // Biomechanics: the knee's bounds act on the whole knee instead of on each hinge, and it
+                        // has no fold stop and no straightening servo (Ragdoll.BioKnee.cs).
+                        if (bioKnee)
+                            joints.AddBioKneeBounds(rb.Name, boneDef.AnatomicalRole, rb.BodyHandle, parentHandle, passiveLimitSpring);
+                        else
+                        {
+                            // TwistLimit measures parent B relative to child A. Reversing the measurement
+                            // axis makes anatomical flexion positive for the axis convention above.
+                            var childFlexionBasis = CreateTwistBasis(-hingeAxisWorld, segDirWorld);
+                            var parentFlexionBasis = CreateTwistBasis(-hingeAxisWorld, parentSegDir);
+                            simulation.Solver.Add(rb.BodyHandle, parentHandle,
+                                new TwistLimit
+                                {
+                                    LocalBasisA = Quaternion.Normalize(
+                                        Quaternion.Inverse(childBodyRef.Pose.Orientation) * childFlexionBasis),
+                                    LocalBasisB = Quaternion.Normalize(
+                                        Quaternion.Inverse(parentBodyRef.Pose.Orientation) * parentFlexionBasis),
+                                    MinimumAngle = DegreesToRadians(toeHinge ? -10f : -5f),
+                                    MaximumAngle = DegreesToRadians(toeHinge ? 45f : 145f),
+                                    SpringSettings = passiveLimitSpring,
+                                });
+                        }
                     }
 
                     // Tier C — the anatomical flexion range of this hinge (knee/elbow; a no-op for the toe,
@@ -1478,11 +1485,14 @@ public unsafe partial class Ragdoll
                         (boneDef.AnatomicalRole == SkeletonBoneRole.Knee || boneDef.AnatomicalRole == SkeletonBoneRole.Elbow) &&
                         TryGetAnatomicalRom(skeletonProfile, rb.Name, out hingeRom);
 
-                    joints.AddAnatomicalHingeFoldStop(rb.BodyHandle, parentHandle, childBodyRef, parentBodyRef,
-                        boneDef, hingeAxisWorld, parentSegDir, segDirWorld, passiveLimitSpring,
-                        hasHingeRom ? hingeRom.FlexionMax : (float?)null);
-                    joints.AddAnatomicalHingeRestBias(rb.BodyHandle, parentHandle, childBodyRef, parentBodyRef,
-                        boneDef, hingeAxisWorld, parentSegDir, segDirWorld);
+                    if (!bioKnee)
+                    {
+                        joints.AddAnatomicalHingeFoldStop(rb.BodyHandle, parentHandle, childBodyRef, parentBodyRef,
+                            boneDef, hingeAxisWorld, parentSegDir, segDirWorld, passiveLimitSpring,
+                            hasHingeRom ? hingeRom.FlexionMax : (float?)null);
+                        joints.AddAnatomicalHingeRestBias(rb.BodyHandle, parentHandle, childBodyRef, parentBodyRef,
+                            boneDef, hingeAxisWorld, parentSegDir, segDirWorld);
+                    }
 
                     if (settings.RagdollVerboseLog)
                         log.Info($"[Ragdoll Joint] '{rb.Name}' passive signed joint axis=({hingeAxisWorld.X:F2},{hingeAxisWorld.Y:F2},{hingeAxisWorld.Z:F2})");
