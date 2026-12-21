@@ -10,8 +10,8 @@ using BepuPhysics.Constraints;
 
 namespace AdvancedRagdoll;
 
-// Biomechanics: grabs (the arithmetic is Rig/GripMechanics.cs). Grab.Drive works out every grip's target, hands them to
-// ShareBioGrips once per step, then shapes each grip's servo with ShapeBioGrip before submitting it; Grab.Remove asks
+// Biomechanics: grabs (the arithmetic is Rig/GripMechanics.cs). Grips.Drive works out every grip's target, hands them to
+// ShareBioGrips once per step, then shapes each grip's servo with ShapeBioGrip before submitting it; Grips.Remove asks
 // ReleaseBioGrip whether the hand opens over a moment instead of at once, and StepBioReleases opens it.
 //
 //   one grabber      the grips share one force budget (the strongest grip's, as before) by what each needs
@@ -30,7 +30,7 @@ namespace AdvancedRagdoll;
 // Nothing here runs unless HostSettings.Biomechanics is on and a grip is held (or opening).
 public unsafe partial class Ragdoll
 {
-    private sealed partial class Grab
+    private sealed partial class Grips
     {
         private readonly record struct BioGripShare(bool Active, float Total);
 
@@ -307,7 +307,7 @@ public unsafe partial class Ragdoll
             return max > 0f;
         }
 
-        // Grab.Remove: under Biomechanics the hand opens over GripReleaseSeconds instead of at once.
+        // Grips.Remove: under Biomechanics the hand opens over GripReleaseSeconds instead of at once.
         private bool ReleaseBioGrip(GrabSlot slot)
         {
             if (!ctx.Settings.Biomechanics || ctx.Simulation == null) return false;

@@ -12,6 +12,7 @@ humanoid (`Humanoid.cs`, a copy of the collapse golden test's), and compares the
 dotnet run -c Release                 # compare with Golden/ (exit code 0 = every scenario identical)
 dotnet run -c Release -- --out <dir>  # also write this run's output to <dir>
 dotnet run -c Release -- --write      # rewrite Golden/ from the current code
+dotnet run -c Release -- --public-grabs  # the grab scenarios through the public grab API, same golden files
 ```
 
 Rewrite the golden files only for an intended change of one of these paths, and say so in the commit. The golden files
@@ -95,6 +96,12 @@ Each runs a fixed number of render frames of 1/60 s on a manual clock:
   far the body has turned at 0, 5, 10, 20, 40 and 80 frames after the grab. This scenario reads the private grab slot
   (`grab.Slots`: the body, `LocalOffset`, `TargetPosition`) and calls `TryGetBoneCapsule`, so the harness no longer
   compiles against a library without `CreateGrabConstraintAt`.
+
+With `--public-grabs`, `grab-slots-parking` and `grab-anchored` make every grab without a grabber, every target update,
+retuning and release through the public grab API (`Ragdoll.Grab`, `SetGripTarget`, `SetGripTuning`, `Release`; a firm
+grab where the internal call reads `GrabRigid` set) instead of the internal calls, with the same arguments or the public
+defaults; the grabs with a grabber (its collision parked) stay internal. The output must be the same golden files: the
+public API forwards to the recorded internal calls and adds nothing of its own.
 
 ## Output
 

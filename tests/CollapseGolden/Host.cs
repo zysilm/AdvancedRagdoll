@@ -12,7 +12,7 @@ using AdvancedRagdoll.Recording;
 
 namespace AdvancedRagdoll.Tests;
 
-/// <summary>A skeleton with a body part only (no partial skeletons, no reference pose).</summary>
+/// <summary>A skeleton with a body part only (no partial skeletons; no reference pose unless a scenario sets one).</summary>
 internal sealed class SyntheticSkeleton : IHostSkeleton
 {
     public SyntheticSkeleton(nint actor, string[] names, short[] parents, Vector3[] modelPositions)
@@ -28,6 +28,8 @@ internal sealed class SyntheticSkeleton : IHostSkeleton
     public readonly short[] Parents;
     public readonly BoneQs[] Pose;
     public RootTransform RootTransform = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+    /// <summary>The reference pose (parent-local); empty unless a scenario sets it (the Biomechanics scenarios).</summary>
+    public BoneQs[] Reference = Array.Empty<BoneQs>();
 
     public void SetBone(int i, Vector3 position) => Pose[i] = new BoneQs
     {
@@ -44,7 +46,7 @@ internal sealed class SyntheticSkeleton : IHostSkeleton
     public short Parent(int bone) => Parents[bone];
     public int BoneNameCount => Names.Length;
     public string? BoneName(int bone) => Names[bone];
-    public ReadOnlySpan<BoneQs> ReferencePose => ReadOnlySpan<BoneQs>.Empty;
+    public ReadOnlySpan<BoneQs> ReferencePose => Reference;
     public bool HasRoot => true;
     public RootTransform Root => RootTransform;
     public bool TryGetDominantAnimation(out RagdollAnimationSample sample) { sample = default; return false; }
@@ -60,8 +62,8 @@ internal sealed class SyntheticSkeleton : IHostSkeleton
     public string? PartBoneName(int part, int bone) => part == 0 ? Names[bone] : null;
     public int PartParentCount(int part) => part == 0 ? Parents.Length : 0;
     public short PartParent(int part, int bone) => part == 0 ? Parents[bone] : (short)-1;
-    public ReadOnlySpan<BoneQs> PartReferencePose(int part) => ReadOnlySpan<BoneQs>.Empty;
-    public int PartReferenceCount(int part) => 0;
+    public ReadOnlySpan<BoneQs> PartReferencePose(int part) => part == 0 ? Reference : ReadOnlySpan<BoneQs>.Empty;
+    public int PartReferenceCount(int part) => part == 0 ? Reference.Length : 0;
     public int PartConnectedBone(int part) => -1;
     public int PartConnectedParentBone(int part) => -1;
     public void ResyncPartModelPose(int part) { }
@@ -145,11 +147,19 @@ internal sealed class SyntheticSettings : IHostSettingsSource
     public bool GuidedCollapse;
     /// <summary>The death guidance profile (none by default).</summary>
     public RagdollTensionProfile Guidance;
+    /// <summary>Biomechanics, with the anatomical ranges of motion it implies (as the plugin's choice "Biomechanics"
+    /// and the public settings set them). Nothing is written when off, so the other scenarios read what they always did.</summary>
+    public bool Biomechanics;
 
     public bool Refresh(HostSettings settings)
     {
         settings.GuidedCollapse.Enabled = GuidedCollapse;
         settings.GuidedCollapse.TensionProfile = Guidance;
+        if (Biomechanics)
+        {
+            settings.Biomechanics = true;
+            settings.RagdollAnatomicalRom = true;
+        }
         return false;
     }
 }

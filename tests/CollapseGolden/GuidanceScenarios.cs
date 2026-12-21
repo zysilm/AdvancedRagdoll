@@ -14,7 +14,7 @@ internal static class GuidanceScenarios
     private static Vector3 P(SyntheticSkeleton s, int i) => new(s.Pose[i].Translation.X, s.Pose[i].Translation.Y, s.Pose[i].Translation.Z);
 
     /// <summary>Kneeling, sitting back on the heels, torso upright: hips low, thighs forward, shins flat on the ground.</summary>
-    private static void Kneel(Rig rig)
+    internal static void Kneel(Rig rig)
     {
         var s = rig.Skeleton;
         for (var i = 1; i < 18; i++) s.SetBone(i, P(s, i) - new Vector3(0f, 0.60f, 0f));
@@ -34,7 +34,7 @@ internal static class GuidanceScenarios
     }
 
     /// <summary>Lying on its left side, <paramref name="height"/> above the ground, knees as in the stance.</summary>
-    private static void LieOnSide(Rig rig, float height = 0.27f)
+    internal static void LieOnSide(Rig rig, float height = 0.27f)
     {
         var s = rig.Skeleton;
         var root = s.RootTransform;

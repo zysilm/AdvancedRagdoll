@@ -8,6 +8,7 @@
 //   dotnet run -c Release                 compare with Golden/ (exit code 0 = identical)
 //   dotnet run -c Release -- --write      rewrite Golden/ from the current code
 //   dotnet run -c Release -- --out <dir>  also write this run's output to <dir>
+//   dotnet run -c Release -- --only a,b   only the scenarios whose name contains a or b
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -59,7 +60,18 @@ var scenarios = new (string Name, Action<Output> Run)[]
     ("guidance-hold-grabbed", GuidanceScenarios.HoldGrabbed),
     ("guidance-hold-landing", GuidanceScenarios.HoldLanding),
     ("guidance-hold-kicked", GuidanceScenarios.HoldKicked),
+    // Biomechanics (BiomechanicsScenarios.cs).
+    ("bio-standing", BiomechanicsScenarios.Standing),
+    ("bio-kneeling", BiomechanicsScenarios.Kneeling),
+    ("bio-side-lying", BiomechanicsScenarios.SideLying),
+    ("bio-wrists-lift-release", BiomechanicsScenarios.WristsLiftRelease),
+    ("bio-ankle-drag-anchored", BiomechanicsScenarios.AnkleDragAnchored),
 };
+
+// --only a,b: the scenarios whose name contains any of the parts (the others are not run).
+var onlyIndex = Array.IndexOf(args, "--only");
+var only = onlyIndex >= 0 && onlyIndex + 1 < args.Length ? args[onlyIndex + 1].Split(',') : null;
+if (only != null) scenarios = scenarios.Where(s => only.Any(o => s.Name.Contains(o, StringComparison.Ordinal))).ToArray();
 
 var failed = 0;
 foreach (var (name, run) in scenarios)

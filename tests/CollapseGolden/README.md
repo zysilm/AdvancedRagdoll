@@ -73,6 +73,19 @@ itself, 2026-11-22). Two more poses: kneeling (sitting back on the heels, torso 
   joints, which come back to their tension.
 - `guidance-hold-kicked`: an impulse on the pelvis fades the hold out within 0.3 s.
 
+Biomechanics (scenarios in `BiomechanicsScenarios.cs`; golden files written at 46001b8, before the grabs became public).
+Biomechanics is on with the anatomical ranges of motion and no death guidance, as the plugin's choice "Biomechanics"
+sets it, and the skeleton has a reference pose (the narrow straight stance), so the joint frames and the parts that need
+one (passive tissue of the legs and biceps, torso links, shoulders, knee and elbow stops) are built. The other
+scenarios have no reference pose.
+
+- `bio-standing`, `bio-kneeling`, `bio-side-lying`: a standing fall, a kneeling one, and a fall on the side from 0.6 m.
+- `bio-wrists-lift-release`: both wrists caught 60 frames in, lifted 0.8 m and pulled apart further than the arms
+  reach (the targets are pulled back onto the chain's reach); the left grip retuned; the left let go, the right 20
+  frames later (each hand opens over 0.1 s).
+- `bio-ankle-drag-anchored`: refused grabs (before physics, an unknown bone, a grip point that is not finite); the left
+  ankle of a body lying on its side held at a point 3 cm above its centre, dragged 2 m and let go.
+
 ## Output
 
 One line per event, `\n` line ends, every float as the hex of its bits:

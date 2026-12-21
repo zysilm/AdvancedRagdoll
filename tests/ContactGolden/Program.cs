@@ -11,6 +11,7 @@
 //   dotnet run -c Release                 compare with Golden/ (exit code 0 = identical)
 //   dotnet run -c Release -- --write      rewrite Golden/ from the current code
 //   dotnet run -c Release -- --out <dir>  also write this run's output to <dir>
+//   dotnet run -c Release -- --public-grabs   the grab scenarios through the public grab API (same golden files)
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -25,6 +26,12 @@ using AdvancedRagdoll.Tests;
 using BepuPhysics;
 
 var write = args.Contains("--write");
+Scenarios.PublicGrabs = args.Contains("--public-grabs");
+if (write && Scenarios.PublicGrabs)
+{
+    Console.WriteLine("FAIL: --public-grabs only compares; the golden files are written through the internal calls");
+    return 2;
+}
 var outIndex = Array.IndexOf(args, "--out");
 var outDir = outIndex >= 0 && outIndex + 1 < args.Length ? args[outIndex + 1] : null;
 var goldenDir = FindGoldenDir();
