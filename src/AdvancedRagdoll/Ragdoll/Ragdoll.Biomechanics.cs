@@ -11,6 +11,8 @@ namespace AdvancedRagdoll;
 // the rig build and the joint code reach it only through these entry points, so they do not change with it:
 //
 //   knee                          Ragdoll.BioKnee.cs        JointModel.TryBioKneeAxis / AddBioKneeBounds (rig build, knee hinges); ResetKnee, StepKnee
+//   elbow, forearm and hip stops  Ragdoll.Joints.cs         JointModel.AddBioElbow / TryAddForearmTwist / AddHipRotationStop (rig build);
+//     from the reference pose                               the elbow's bounds ratchet with the knee's (StepKnee); JointModel.StepReferenceTwists
 //   passive moments, limit        Ragdoll.PassiveJoints.cs  JointModel.AddRecoverableSwing / AddRecoverableTwist /
 //     recovery                                              RegisterHip (rig build, joints); ResetPassiveJoints, StepPassiveJoints
 //   tone and falling              Ragdoll.FallResponse.cs   ResetFallResponse, BeginFallResponse, StepFallResponse
@@ -49,6 +51,7 @@ public unsafe partial class Ragdoll
     {
         StepPassiveJoints(dt);
         StepKnee(dt);
+        joints.StepReferenceTwists();
         StepTorso(dt);
         StepShoulder(dt);
         StepFallResponse(dt);

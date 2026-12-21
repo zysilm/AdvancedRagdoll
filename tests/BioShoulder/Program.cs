@@ -17,7 +17,8 @@
 //   3. Ratchet: handed over with the arm 50 degrees behind overhead (far outside), the first frame moves it under
 //      1 degree; afterwards it only comes back (the distance past the envelope never grows by more than 2 degrees).
 //   4. The forearm first: a torque of 0.5 W twisting the free hand about the forearm turns the forearm past 20 degrees
-//      before the upper arm, and the forearm stays within the elbow's hard limit plus 3 degrees.
+//      before the upper arm, and the forearm stays within the elbow's hard limit (80 degrees from the reference pose)
+//      plus 3 degrees.
 //   5. Frame rate: test 1 at 30, 60 and 144 frames a second ends with the same overstep within 1 degree.
 // Run: dotnet run -c Release
 using System;
@@ -73,7 +74,9 @@ float extensionPast;
     Check(r.Forearm20 >= 0 && (r.Upper20 < 0 || r.Forearm20 < r.Upper20),
         $"forearm first: the twisted hand turned the forearm past 20 deg at frame {r.Forearm20}, the upper arm at {r.Upper20} " +
         $"(ending at {r.ForearmTwist:F0} and {r.UpperArmTwist:F0} deg)");
-    Check(MathF.Abs(r.ForearmTwist) < 65f + 3f, $"the forearm stays within its hard limit ({r.ForearmTwist:F0} deg)");
+    // The hard limit under Biomechanics: pronation and supination of 80 degrees each way from the reference pose, the
+    // pose this arm starts in (this rig's profile: the elbow's axial range, -80..80).
+    Check(MathF.Abs(r.ForearmTwist) < 80f + 3f, $"the forearm stays within its hard limit ({r.ForearmTwist:F0} deg)");
 }
 {
     var ends = new List<float>();

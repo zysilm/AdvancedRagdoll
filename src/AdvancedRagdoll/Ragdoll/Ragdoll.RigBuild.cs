@@ -1367,75 +1367,87 @@ public unsafe partial class Ragdoll
                     // Signed hinge boundaries stay firm and passive. Soft swing limits are deliberately
                     // ball-only; applying them here would soften knee hyperextension.
                     var passiveLimitSpring = new SpringSettings(RagdollTuning.LimitSpringFrequency, 1.5f);
+                    var bioElbow = false;
                     if (elbowHinge)
                     {
-                        // The elbow is a two-coordinate joint in this one-bone forearm rig: flexion
-                        // around the upper-arm hinge plus pronation/supination around the forearm.
-                        // AngularSwivelHinge removes only varus/valgus and leaves those two real axes.
-                        var forearmAxisLocalChild = NormalizeOrFallback(Vector3.Transform(
-                            segDirWorld, Quaternion.Inverse(childBodyRef.Pose.Orientation)), Vector3.UnitY);
-                        simulation.Solver.Add(rb.BodyHandle, parentHandle,
-                            new AngularSwivelHinge
+                        // Biomechanics: the elbow's bounds about the reference pose (Ragdoll.Joints.cs, AddBioElbow) in
+                        // place of the swivel hinge on the hand-off bend plane and its two walls.
+                        bioElbow = joints.AddBioElbow(rb.Name, rb.BodyHandle, parentHandle);
+                        if (!bioElbow)
+                        {
+                            // The elbow is a two-coordinate joint in this one-bone forearm rig: flexion
+                            // around the upper-arm hinge plus pronation/supination around the forearm.
+                            // AngularSwivelHinge removes only varus/valgus and leaves those two real axes.
+                            var forearmAxisLocalChild = NormalizeOrFallback(Vector3.Transform(
+                                segDirWorld, Quaternion.Inverse(childBodyRef.Pose.Orientation)), Vector3.UnitY);
+                            simulation.Solver.Add(rb.BodyHandle, parentHandle,
+                                new AngularSwivelHinge
+                                {
+                                    LocalSwivelAxisA = forearmAxisLocalChild,
+                                    LocalHingeAxisB = hingeAxisLocalParent,
+                                    SpringSettings = alignmentSpring,
+                                });
+    
+                            // Hyperextension wall: at straight the forearm is 90 degrees from the flexion
+                            // direction; only a small excursion to the wrong side is legal.
+                            var flexionLocalParent = NormalizeOrFallback(Vector3.Transform(
+                                flexionDirectionWorld, Quaternion.Inverse(parentBodyRef.Pose.Orientation)), Vector3.UnitZ);
+                            var forearmLocalChild = NormalizeOrFallback(Vector3.Transform(
+                                segDirWorld, Quaternion.Inverse(childBodyRef.Pose.Orientation)), Vector3.UnitY);
+                            var extensionLimit = new SwingLimit
                             {
-                                LocalSwivelAxisA = forearmAxisLocalChild,
-                                LocalHingeAxisB = hingeAxisLocalParent,
-                                SpringSettings = alignmentSpring,
+                                AxisLocalA = forearmLocalChild,
+                                AxisLocalB = flexionLocalParent,
+                                // An elbow handed over bent starts inside the wall by construction (its bend
+                                // is flexion about the axis taken from it). A nearly straight one keeps its
+                                // reference axis, and an animation may pose it a few degrees past straight:
+                                // the wall opens to hold that start pose (ContainStart), never more.
+                                MaximumSwingAngle = joints.ContainStart($"{rb.Name} extension", DegreesToRadians(95f), segDirWorld, flexionDirectionWorld),
+                                SpringSettings = passiveLimitSpring,
+                            };
+                            var extensionHandle = simulation.Solver.Add(rb.BodyHandle, parentHandle, extensionLimit);
+                            joints.AddSwingStressMonitor(new SwingStressMonitor
+                            {
+                                Bone = rb.Name,
+                                Child = rb.BodyHandle,
+                                Parent = parentHandle,
+                                AxisLocalChild = extensionLimit.AxisLocalA,
+                                AxisLocalParent = extensionLimit.AxisLocalB,
+                                LimitAngle = extensionLimit.MaximumSwingAngle,
                             });
-
-                        // Hyperextension wall: at straight the forearm is 90 degrees from the flexion
-                        // direction; only a small excursion to the wrong side is legal.
-                        var flexionLocalParent = NormalizeOrFallback(Vector3.Transform(
-                            flexionDirectionWorld, Quaternion.Inverse(parentBodyRef.Pose.Orientation)), Vector3.UnitZ);
-                        var forearmLocalChild = NormalizeOrFallback(Vector3.Transform(
-                            segDirWorld, Quaternion.Inverse(childBodyRef.Pose.Orientation)), Vector3.UnitY);
-                        var extensionLimit = new SwingLimit
-                        {
-                            AxisLocalA = forearmLocalChild,
-                            AxisLocalB = flexionLocalParent,
-                            // An elbow handed over bent starts inside the wall by construction (its bend
-                            // is flexion about the axis taken from it). A nearly straight one keeps its
-                            // reference axis, and an animation may pose it a few degrees past straight:
-                            // the wall opens to hold that start pose (ContainStart), never more.
-                            MaximumSwingAngle = joints.ContainStart($"{rb.Name} extension", DegreesToRadians(95f), segDirWorld, flexionDirectionWorld),
-                            SpringSettings = passiveLimitSpring,
-                        };
-                        var extensionHandle = simulation.Solver.Add(rb.BodyHandle, parentHandle, extensionLimit);
-                        joints.AddSwingStressMonitor(new SwingStressMonitor
-                        {
-                            Bone = rb.Name,
-                            Child = rb.BodyHandle,
-                            Parent = parentHandle,
-                            AxisLocalChild = extensionLimit.AxisLocalA,
-                            AxisLocalParent = extensionLimit.AxisLocalB,
-                            LimitAngle = extensionLimit.MaximumSwingAngle,
-                        });
-
-                        // Flexion wall, measured directly between the upper-arm and forearm axes.
-                        var parentSegmentLocal = NormalizeOrFallback(Vector3.Transform(
-                            parentSegDir, Quaternion.Inverse(parentBodyRef.Pose.Orientation)), Vector3.UnitY);
-                        var flexionLimit = new SwingLimit
-                        {
-                            AxisLocalA = forearmLocalChild,
-                            AxisLocalB = parentSegmentLocal,
-                            MaximumSwingAngle = DegreesToRadians(140f),
-                            SpringSettings = passiveLimitSpring,
-                        };
-                        simulation.Solver.Add(rb.BodyHandle, parentHandle, flexionLimit);
+    
+                            // Flexion wall, measured directly between the upper-arm and forearm axes.
+                            var parentSegmentLocal = NormalizeOrFallback(Vector3.Transform(
+                                parentSegDir, Quaternion.Inverse(parentBodyRef.Pose.Orientation)), Vector3.UnitY);
+                            var flexionLimit = new SwingLimit
+                            {
+                                AxisLocalA = forearmLocalChild,
+                                AxisLocalB = parentSegmentLocal,
+                                MaximumSwingAngle = DegreesToRadians(140f),
+                                SpringSettings = passiveLimitSpring,
+                            };
+                            simulation.Solver.Add(rb.BodyHandle, parentHandle, flexionLimit);
+                        }
 
                         // A single, conservative pronation/supination coordinate. The wrist does not
                         // receive another axial degree of freedom, preventing candy-wrapper twisting.
-                        var axialBasis = CreateTwistBasis(segDirWorld, hingeAxisWorld);
-                        simulation.Solver.Add(rb.BodyHandle, parentHandle,
-                            new TwistLimit
-                            {
-                                LocalBasisA = Quaternion.Normalize(
-                                    Quaternion.Inverse(childBodyRef.Pose.Orientation) * axialBasis),
-                                LocalBasisB = Quaternion.Normalize(
-                                    Quaternion.Inverse(parentBodyRef.Pose.Orientation) * axialBasis),
-                                MinimumAngle = DegreesToRadians(-65f),
-                                MaximumAngle = DegreesToRadians(65f),
-                                SpringSettings = passiveLimitSpring,
-                            });
+                        // Biomechanics: the forearm's anatomical pronation and supination from the reference pose
+                        // (Ragdoll.Joints.cs, TryAddForearmTwist); otherwise +-65 degrees about the hand-off pose.
+                        if (!joints.TryAddForearmTwist(rb.Name, rb.BodyHandle, parentHandle, hingeAxisWorld))
+                        {
+                            var axialBasis = CreateTwistBasis(segDirWorld, hingeAxisWorld);
+                            simulation.Solver.Add(rb.BodyHandle, parentHandle,
+                                new TwistLimit
+                                {
+                                    LocalBasisA = Quaternion.Normalize(
+                                        Quaternion.Inverse(childBodyRef.Pose.Orientation) * axialBasis),
+                                    LocalBasisB = Quaternion.Normalize(
+                                        Quaternion.Inverse(parentBodyRef.Pose.Orientation) * axialBasis),
+                                    MinimumAngle = DegreesToRadians(-65f),
+                                    MaximumAngle = DegreesToRadians(65f),
+                                    SpringSettings = passiveLimitSpring,
+                                });
+                        }
                     }
                     else
                     {
@@ -1485,7 +1497,7 @@ public unsafe partial class Ragdoll
                         (boneDef.AnatomicalRole == SkeletonBoneRole.Knee || boneDef.AnatomicalRole == SkeletonBoneRole.Elbow) &&
                         TryGetAnatomicalRom(skeletonProfile, rb.Name, out hingeRom);
 
-                    if (!bioKnee)
+                    if (!bioKnee && !bioElbow)
                     {
                         joints.AddAnatomicalHingeFoldStop(rb.BodyHandle, parentHandle, childBodyRef, parentBodyRef,
                             boneDef, hingeAxisWorld, parentSegDir, segDirWorld, passiveLimitSpring,
@@ -1693,9 +1705,14 @@ public unsafe partial class Ragdoll
 
                             // Hip axial rotation: capped via the kneecap-facing axis (below), which
                             // stays valid at any flexion — see AddKneecapFacingLimits.
+                            // Biomechanics: those caps admit a kneecap turned to face backwards; the turn itself has a
+                            // stop measured from the reference pose (Ragdoll.Joints.cs, AddHipRotationStop).
                             if (hipKneecapCaps)
+                            {
                                 joints.AddKneecapFacingLimits(rb.Name, rb.BodyHandle, parentHandle,
                                     childBodyRef, parentBodyRef, frame, limitSpring);
+                                joints.AddHipRotationStop(rb.Name, rb.BodyHandle, parentHandle, frame, limitSpring);
+                            }
 
                             // Ankle dorsiflexion wall. The symmetric cone above treats "sole tips up
                             // toward the shin" and "toes point down away from the shin" as equally
@@ -1737,16 +1754,17 @@ public unsafe partial class Ragdoll
                         // clinical asymmetry); otherwise use the hand-set boneDef twist values.
                         var ballTwistMin = boneDef.TwistMinAngle;
                         var ballTwistMax = boneDef.TwistMaxAngle;
-                        // Biomechanics: the passive curves shape the spine's twist; its walls only catch what they cannot hold.
-                        if (joints.TrySpinalWalls(rb.Name, out _, out var spinalTwist))
-                        {
-                            ballTwistMin = MathF.Min(ballTwistMin, -spinalTwist);
-                            ballTwistMax = MathF.Max(ballTwistMax, spinalTwist);
-                        }
                         if (settings.RagdollAnatomicalRom && TryGetAnatomicalRom(skeletonProfile, rb.Name, out var ballRom))
                         {
                             ballTwistMin = ballRom.AxialMin;
                             ballTwistMax = ballRom.AxialMax;
+                        }
+                        // Biomechanics: the passive curves shape the spine's twist; its walls only catch what they cannot hold
+                        // (widened after the anatomical range, so a profile's range for a spinal joint does not narrow them).
+                        if (joints.TrySpinalWalls(rb.Name, out _, out var spinalTwist))
+                        {
+                            ballTwistMin = MathF.Min(ballTwistMin, -spinalTwist);
+                            ballTwistMax = MathF.Max(ballTwistMax, spinalTwist);
                         }
                         // Hips with ROM: the kneecap-facing caps above replace this TwistLimit — its
                         // measurement degenerates past ~90° of swing, exactly in the kicked-up poses

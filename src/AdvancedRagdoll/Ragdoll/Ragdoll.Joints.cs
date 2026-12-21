@@ -1092,6 +1092,227 @@ public unsafe partial class Ragdoll
         }
 
 
+        // === Biomechanics: the elbow ===================================================================================
+        //
+        // The elbow as the knee is built (Ragdoll.BioKnee.cs): its flexion is the angle about the reference pose's elbow
+        // axis as the upper arm carries it (perpendicular to the upper arm and to the forward fold), within the profile's
+        // range (else -5..145 degrees), and the forearm's lean off that plane stays at the reference pose's carrying angle
+        // within a small slack. All four are bounds on the forearm's direction (SwingLimit half-spaces, so the flexion
+        // bounds read the in-plane angle alone, whatever the lean), admitted at the start pose and closing as a ratchet
+        // (StepBioKnee). There is no hinge constraint: an animation hands the forearm over out of the reference plane
+        // (its roll split between the two bones' frames: 45 degrees in one recording), and a hinge about the reference
+        // axis would throw it in on the first step; the lean bounds admit it and close as the forearm comes back.
+        // Pronation and supination: the stop about the reference pose (TryAddForearmTwist). The stops' stiffness comes from
+        // the load (BioKneeGeometry.StopFrequency: the body's weight at 0.1 m, held to 3 degrees, the load of a body held
+        // by the wrist with the elbow bent).
+
+        /// <summary>
+        /// Biomechanics: the elbow's bounds about the reference pose in place of the hinge, its walls and fold stop. False
+        /// (nothing added) without Biomechanics or a reference pose for both bones; the caller then builds its own elbow.
+        /// </summary>
+        internal bool AddBioElbow(string bone, BodyHandle child, BodyHandle parent)
+        {
+            if (!settings.Biomechanics || ctx.IsGeneric || simulation is not { } sim) return false;
+            var parentIndex = ctx.Bodies.FindIndex(b => b.BodyHandle.Value == parent.Value);
+            if (parentIndex < 0 ||
+                !TryModelToBody(ctx.Bodies[parentIndex].Name, out var upperToBody, out var upperAxis) ||
+                !TryModelToBody(bone, out _, out var forearmAxis))
+                return false;
+            // The axis: perpendicular to the upper arm and to the forward fold (the knee's construction with the fold
+            // forward instead of backward).
+            var n = BioKneeGeometry.KneeAxis(upperAxis, -ModelForward);
+            if (n == Vector3.Zero || !BioKneeGeometry.Frame(n, upperAxis, out var t0, out var f0)) return false;
+
+            // The range: the profile's elbow, else -5..145 degrees.
+            float flexion = DegreesToRadians(145f), hyperextension = DegreesToRadians(5f);
+            if (TryGetAnatomicalRom(skeletonProfile, bone, out var rom) && rom.FlexionMax > 0)
+                (flexion, hyperextension) = (rom.FlexionMax, rom.ExtensionMax);
+            var lo = -hyperextension;
+            var hi = flexion;
+
+            var upperBody = sim.Bodies.GetBodyReference(parent);
+            var forearmBody = sim.Bodies.GetBodyReference(child);
+            var toWorld = Quaternion.Normalize(upperBody.Pose.Orientation * upperToBody);
+            var nWorld = Vector3.Transform(n, toWorld);
+            var inverseMoment = InverseMoment(upperBody, nWorld) + InverseMoment(forearmBody, nWorld);
+            var mass = ctx.TotalMass > 0 ? ctx.TotalMass : RagdollTuning.BodyMass;
+            var substepRate = Math.Max(1, sim.Solver.SubstepCount) / FixedTimestep;
+            var frequency = BioKneeGeometry.StopFrequency(mass, inverseMoment, substepRate);
+            var spring = new SpringSettings(frequency, BioKneeGeometry.StopDamping);
+
+            // The carrying angle: the reference forearm's lean off the elbow's plane.
+            var lean = BioKneeGeometry.Lean(forearmAxis, n);
+            var opened = 0;
+            opened += AddBioKneeBound(sim, child, parent, upperToBody, BioKneeGeometry.Fold(t0, f0, lo + MathF.PI / 2), MathF.PI / 2, spring);
+            opened += AddBioKneeBound(sim, child, parent, upperToBody, BioKneeGeometry.Fold(t0, f0, hi - MathF.PI / 2), MathF.PI / 2, spring);
+            opened += AddBioKneeBound(sim, child, parent, upperToBody, n, MathF.PI / 2 - lean + BioKneeGeometry.SidewaysSlack, spring);
+            opened += AddBioKneeBound(sim, child, parent, upperToBody, -n, MathF.PI / 2 + lean + BioKneeGeometry.SidewaysSlack, spring);
+
+            var forearmNow = Vector3.Transform(Vector3.UnitY, forearmBody.Pose.Orientation);
+            var theta = BioKneeGeometry.Theta(forearmNow, Vector3.Transform(t0, toWorld), Vector3.Transform(f0, toWorld));
+            var leanNow = BioKneeGeometry.Lean(forearmNow, nWorld) - lean;
+            var k = (2 * MathF.PI * frequency) * (2 * MathF.PI * frequency) / inverseMoment;
+            log.Info($"Biomechanics elbow {bone}: range {Deg(lo):F0}..{Deg(hi):F0} deg, carrying angle {Deg(lean):F1} deg, " +
+                     $"reference bend {Deg(BioKneeGeometry.Theta(forearmAxis, t0, f0)):F1} deg; start {Deg(theta):F1} deg lean {Deg(leanNow):F1} deg, " +
+                     $"{opened} bound(s) opened; stops {frequency:F0} Hz on I={1 / inverseMoment:F4} kg m2 (k {k:F0} N m/rad)");
+            return true;
+        }
+        // === Biomechanics: axial rotation stops measured from the reference pose ======================================
+        //
+        // A TwistLimit measures the twist of its parent basis B against its child basis A after laying B's Z on A's by the
+        // shortest rotation (MeasureTwist): with B the child's basis as it sits on the parent in the reference pose, that is
+        // the swing-twist split of the joint's rotation from the reference pose, the twist about the child's axis, singular
+        // only at a swing of 180 degrees. Its correction acts about the bisector of the two Z axes, though (BepuPhysics' twist
+        // jacobian), which leaves the child's axis as the swing grows (at the elbow's 140 degrees of flexion it is 70 degrees
+        // off the forearm): that is why a twist limit "degenerates" at large swing. So every step B is laid on A's Z (the same
+        // shortest rotation, which does not change the measured twist) and the limit acts about the child's own axis at any
+        // swing.
+        //
+        // The zero is the reference pose in the model space of both bodies (TryModelToBody, the frames the passive walls
+        // measure in: Ragdoll.Shoulder.cs StepForearm, Ragdoll.PassiveJoints.cs StepHipRotation), so the stop and the wall
+        // measure one coordinate. They count it with opposite signs (MeasureTwist is the parent's turn on the child, the walls
+        // the child's on the parent), hence a wall range [lo, hi] is the stop's [-hi, -lo]. A start pose past the range opens
+        // it (ContainStartTwist), and the opened side closes as a ratchet as the joint comes back (PassiveTissue.Tighten*).
+        private sealed class ReferenceTwist
+        {
+            public ConstraintHandle Handle;
+            public TwistLimit Limit;
+            public BodyHandle Child, Parent;
+            public Quaternion ZeroLocalB;          // the child's reference basis on the parent, in the parent body's frame
+            public float Min, Max, OpenedMin, OpenedMax;
+        }
+
+        private readonly List<ReferenceTwist> referenceTwists = new();
+
+        /// <summary>
+        /// Biomechanics: the forearm's pronation and supination as a hard stop about the forearm, from the reference pose,
+        /// over the profile's axial range of the elbow (else 80 degrees each way), agreeing with the passive wall of
+        /// Ragdoll.Shoulder.cs. Its stiffness comes from the load, as the elbow's bounds' (the body's weight at 0.1 m held
+        /// to 3 degrees, capped at half the substep rate). False (nothing added) without Biomechanics or a reference pose
+        /// for both bones; the caller then builds its own limit.
+        /// </summary>
+        internal bool TryAddForearmTwist(string bone, BodyHandle child, BodyHandle parent, Vector3 hingeAxisWorld)
+        {
+            if (!settings.Biomechanics || ctx.IsGeneric) return false;
+            float lo = -DefaultForearmAxial * MathF.PI / 180f, hi = DefaultForearmAxial * MathF.PI / 180f;
+            if (TryGetAnatomicalRom(skeletonProfile, bone, out var rom) && rom.AxialMax > rom.AxialMin)
+                (lo, hi) = (rom.AxialMin, rom.AxialMax);
+            return TryAddReferenceTwist($"{bone} pronation", child, parent, hingeAxisWorld, -hi, -lo, null);
+        }
+
+        /// <summary>
+        /// Biomechanics: the hip's axial rotation as a hard stop about the femur, from the reference pose, over the profile's
+        /// axial range of the hip (else 45 degrees each way), the range of the passive wall of Ragdoll.PassiveJoints.cs
+        /// (StepHipRotation). The kneecap-facing caps bound only the kneecap's sideways lean and admit a kneecap turned to
+        /// face backwards; this stops the turn itself, at any flexion.
+        /// </summary>
+        internal void AddHipRotationStop(string bone, BodyHandle child, BodyHandle parent, in JointFrame frame, SpringSettings spring)
+        {
+            if (!settings.Biomechanics || ctx.IsGeneric || !frame.FromReferencePose) return;
+            float lo = -DefaultHipRotation * MathF.PI / 180f, hi = DefaultHipRotation * MathF.PI / 180f;
+            if (TryGetAnatomicalRom(skeletonProfile, bone, out var rom) && rom.AxialMax > rom.AxialMin)
+                (lo, hi) = (rom.AxialMin, rom.AxialMax);
+            TryAddReferenceTwist($"{bone} rotation", child, parent, frame.Forward, -hi, -lo, spring);
+        }
+
+        // The stop of one joint: the child's basis (Z its capsule axis, X a reference direction across it) and the same
+        // model-space basis on the parent are equal in the reference pose. Without a spring, its stiffness comes from the
+        // load (BioKneeGeometry.StopFrequency, the elbow's: the body's weight at 0.1 m held to 3 degrees) on the two
+        // bodies' moment about the child's axis.
+        private bool TryAddReferenceTwist(string name, BodyHandle child, BodyHandle parent, Vector3 referenceWorld,
+            float min, float max, SpringSettings? given)
+        {
+            if (simulation is not { } sim) return false;
+            int ci = ctx.Bodies.FindIndex(b => b.BodyHandle.Value == child.Value);
+            int pi = ctx.Bodies.FindIndex(b => b.BodyHandle.Value == parent.Value);
+            if (ci < 0 || pi < 0 ||
+                !TryModelToBody(ctx.Bodies[ci].Name, out var childToBody, out var axis) ||
+                !TryModelToBody(ctx.Bodies[pi].Name, out var parentToBody, out _))
+                return false;
+            var childBody = sim.Bodies.GetBodyReference(child);
+            var parentBody = sim.Bodies.GetBodyReference(parent);
+            // The reference direction in the child's model space, made perpendicular to its axis.
+            var reference = Vector3.Transform(Vector3.Transform(referenceWorld, Quaternion.Inverse(childBody.Pose.Orientation)),
+                Quaternion.Inverse(childToBody));
+            reference -= axis * Vector3.Dot(reference, axis);
+            if (reference.LengthSquared() < 1e-4f)
+            {
+                reference = Vector3.Cross(axis, MathF.Abs(axis.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ);
+                if (reference.LengthSquared() < 1e-8f) return false;
+            }
+            var basis = CreateTwistBasis(axis, Vector3.Normalize(reference));
+            var twist = new ReferenceTwist
+            {
+                Child = child, Parent = parent,
+                ZeroLocalB = Quaternion.Normalize(parentToBody * basis),
+                Min = min, Max = max,
+            };
+            var localA = Quaternion.Normalize(childToBody * basis);
+            var a = Quaternion.Normalize(childBody.Pose.Orientation * localA);
+            var spring = given ?? new SpringSettings(BioKneeGeometry.StopFrequency(ctx.TotalMass > 0 ? ctx.TotalMass : RagdollTuning.BodyMass,
+                InverseMoment(childBody, Vector3.Transform(Vector3.UnitZ, a)) + InverseMoment(parentBody, Vector3.Transform(Vector3.UnitZ, a)),
+                Math.Max(1, sim.Solver.SubstepCount) / FixedTimestep), BioKneeGeometry.StopDamping);
+            var b = LayOn(a, Quaternion.Normalize(parentBody.Pose.Orientation * twist.ZeroLocalB));
+            var start = MeasureTwist(a, b);
+            if (!float.IsFinite(start)) return false;
+            float opened = min, openedMax = max;
+            ContainStartTwist(name, start, ref opened, ref openedMax);
+            twist.OpenedMin = opened;
+            twist.OpenedMax = openedMax;
+            twist.Limit = new TwistLimit
+            {
+                LocalBasisA = localA,
+                LocalBasisB = Quaternion.Normalize(Quaternion.Inverse(parentBody.Pose.Orientation) * b),
+                MinimumAngle = opened,
+                MaximumAngle = openedMax,
+                SpringSettings = spring,
+            };
+            twist.Handle = sim.Solver.Add(child, parent, twist.Limit);
+            referenceTwists.Add(twist);
+            return true;
+        }
+
+        /// <summary>Every step: lay each stop's parent basis on the child's axis, and close what the start pose opened.</summary>
+        internal void StepReferenceTwists()
+        {
+            if (simulation is not { } sim) return;
+            for (var i = referenceTwists.Count - 1; i >= 0; --i)
+            {
+                var t = referenceTwists[i];
+                if (!sim.Solver.ConstraintExists(t.Handle)) { referenceTwists.RemoveAt(i); continue; }
+                var child = sim.Bodies.GetBodyReference(t.Child);
+                var parent = sim.Bodies.GetBodyReference(t.Parent);
+                if (!child.Awake && !parent.Awake) continue;
+                var a = Quaternion.Normalize(child.Pose.Orientation * t.Limit.LocalBasisA);
+                var b = LayOn(a, Quaternion.Normalize(parent.Pose.Orientation * t.ZeroLocalB));
+                var twist = MeasureTwist(a, b);
+                if (!float.IsFinite(twist)) continue;
+                t.OpenedMin = PassiveTissue.TightenLower(t.OpenedMin, twist, StartMargin);
+                t.OpenedMax = PassiveTissue.TightenUpper(t.OpenedMax, twist, StartMargin);
+                t.Limit.LocalBasisB = Quaternion.Normalize(Quaternion.Inverse(parent.Pose.Orientation) * b);
+                t.Limit.MinimumAngle = MathF.Min(t.Min, t.OpenedMin);
+                t.Limit.MaximumAngle = MathF.Max(t.Max, t.OpenedMax);
+                sim.Solver.ApplyDescription(t.Handle, t.Limit);
+            }
+        }
+
+        /// <summary>
+        /// Basis <paramref name="b"/> turned by the shortest rotation that lays its Z on the Z of <paramref name="a"/>; the
+        /// twist MeasureTwist(a, ·) reads is unchanged. Near antiparallel axes (a swing of 180 degrees, where the twist is
+        /// undefined) <paramref name="b"/> is returned as it is.
+        /// </summary>
+        internal static Quaternion LayOn(Quaternion a, Quaternion b)
+        {
+            var to = Vector3.Transform(Vector3.UnitZ, a);
+            var from = Vector3.Transform(Vector3.UnitZ, b);
+            var dot = Vector3.Dot(from, to);
+            if (!(dot > -0.999f)) return b;
+            var axis = Vector3.Cross(from, to);
+            var arc = Quaternion.Normalize(new Quaternion(axis, 1 + dot));
+            return Quaternion.Normalize(arc * b);
+        }
+
+
         /// <summary>
         /// Per-bone worst swing-limit utilisation (current angle / limit angle; ≈1 = the joint
         /// is pinned on its range edge). Covers ball cones and the Tier-C directional limits.
@@ -1299,6 +1520,7 @@ public unsafe partial class Ragdoll
         internal void BeginRig()
         {
             swingStressMonitors.Clear();
+            referenceTwists.Clear();
             framesFromReference = framesFromRoot = limitsWidened = 0;
             largestWidening = 0f;
             largestWideningLimit = "";
