@@ -18,8 +18,8 @@ namespace AdvancedRagdoll;
 //    tissue's viscosity and a hysteresis band: the joint motor's dry friction is raised to hold an elastic moment up
 //    to a fraction of the joint's largest one. The hip's axial rotation has end-range resistance of its own.
 //  - Arms: the long head of the biceps as a tendon path over shoulder and elbow (Rig/PassiveTissue.cs).
-//  - Shoulders and the hips' other directions: exponential resistance towards the end of the anatomical range, zero
-//    up to the angle the reference pose has.
+//  - The hips' other directions: exponential resistance towards the end of the anatomical range, zero up to the angle
+//    the reference pose has (the shoulders' reach, axial rotation and forearm: Ragdoll.Shoulder.cs).
 //  - Limits opened to hold the hand-off pose close as a ratchet, only as far as the joint itself has come back.
 //
 // Everything is a pair of equal and opposite angular impulses on the joint's two bodies (the viscosity implicit, the
@@ -374,9 +374,6 @@ public unsafe partial class Ragdoll
             public TwistLimit Limit;
             public float Min, Max, OpenedMin, OpenedMax;
             public BodyHandle Child, Parent;
-            public bool Shoulder;
-            // What Ragdoll.Shoulder.cs reads: the limit with its bases.
-            public TwistLimit Initial => Limit;
         }
         private readonly List<Cone> cones = new();
         private readonly List<Twist> twists = new();
@@ -426,13 +423,13 @@ public unsafe partial class Ragdoll
             return handle;
         }
 
-        // The shoulders and the hips have progressive resistance at the end of their range, except where the leg
-        // curves own the hip: its sagittal range (its bounding cone and its flexion and extension caps) and its axial
-        // rotation (the kneecap-facing caps, whose child axis is the kneecap, across the femur; StepHipRotation).
+        // The hips have progressive resistance at the end of their range (the shoulders' is their reach envelope,
+        // Ragdoll.Shoulder.cs), except where the leg curves own the hip: its sagittal range (its bounding cone and its
+        // flexion and extension caps) and its axial rotation (the kneecap-facing caps, whose child axis is the kneecap,
+        // across the femur; StepHipRotation).
         private bool ResistsAtEnd(string bone, BodyHandle parent, in SwingLimit limit, bool primary)
         {
             var l = skeletonProfile.Landmarks;
-            if (bone == l.UpperArm.Left || bone == l.UpperArm.Right) return true;
             if (bone != l.Thigh.Left && bone != l.Thigh.Right) return false;
             if (!legs.TryGetValue(bone, out var leg) || leg.Pelvis.Value != parent.Value) return true;
             if (primary || MathF.Abs(Vector3.Dot(Vector3.Normalize(limit.AxisLocalA), Vector3.UnitY)) < 0.5f) return false;
@@ -443,12 +440,11 @@ public unsafe partial class Ragdoll
             float min, float max, TwistLimit limit)
         {
             var handle = simulation!.Solver.Add(child, parent, limit);
-            var shoulder = IsShoulderTwist(bone);
-            if (settings.Biomechanics && (shoulder || min != limit.MinimumAngle || max != limit.MaximumAngle))
+            if (settings.Biomechanics && (min != limit.MinimumAngle || max != limit.MaximumAngle))
                 twists.Add(new Twist
                 {
                     Handle = handle, Limit = limit, Min = min, Max = max, OpenedMin = limit.MinimumAngle,
-                    OpenedMax = limit.MaximumAngle, Child = child, Parent = parent, Shoulder = shoulder,
+                    OpenedMax = limit.MaximumAngle, Child = child, Parent = parent,
                 });
         }
 
@@ -500,18 +496,15 @@ public unsafe partial class Ragdoll
                 var twist = MeasureTwist(child.Pose.Orientation * c.Limit.LocalBasisA, parent.Pose.Orientation * c.Limit.LocalBasisB);
                 c.OpenedMin = PassiveTissue.TightenLower(c.OpenedMin, twist, StartMargin);
                 c.OpenedMax = PassiveTissue.TightenUpper(c.OpenedMax, twist, StartMargin);
-                // The shoulder narrows its anatomical range as the arm swings away (Ragdoll.Shoulder.cs).
-                float trim = 0;
-                if (c.Shoulder && !TryShoulderTwistTrim(c, out trim)) continue;
-                var min = MathF.Min(c.Min + trim, c.OpenedMin);
-                var max = MathF.Max(c.Max - trim, c.OpenedMax);
+                var min = MathF.Min(c.Min, c.OpenedMin);
+                var max = MathF.Max(c.Max, c.OpenedMax);
                 if (min != c.Limit.MinimumAngle || max != c.Limit.MaximumAngle)
                 {
                     c.Limit.MinimumAngle = min;
                     c.Limit.MaximumAngle = max;
                     solver.ApplyDescription(c.Handle, c.Limit);
                 }
-                if (!c.Shoulder && c.OpenedMin >= c.Min && c.OpenedMax <= c.Max) twists.RemoveAt(i);
+                if (c.OpenedMin >= c.Min && c.OpenedMax <= c.Max) twists.RemoveAt(i);
             }
         }
 

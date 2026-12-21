@@ -15,8 +15,7 @@ namespace AdvancedRagdoll;
 //     recovery                                              RegisterHip (rig build, joints); ResetPassiveJoints, StepPassiveJoints
 //   tone and falling              Ragdoll.FallResponse.cs   ResetFallResponse, BeginFallResponse, StepFallResponse
 //   trunk, neck and head          Ragdoll.Torso.cs          ResetTorso, StepTorso
-//   shoulder girdle and forearm   Ragdoll.Shoulder.cs       ResetShoulder, StepShoulder; JointModel.IsShoulderTwist and
-//                                                           TryShoulderTwistTrim (from the twist recovery)
+//   shoulder girdle and forearm   Ragdoll.Shoulder.cs       ResetShoulder, StepShoulder
 //   contacts and friction         Ragdoll.BioContacts.cs    RagdollNarrowPhaseCallbacks.BioMeshPieceContact,
 //                                                           BioSelfContact, BioGroundContact
 //   grabs                         Ragdoll.BioGrab.cs        Grab.ShareBioGrips, ShapeBioGrip, ReleaseBioGrip, StepBioReleases, ForgetBioGrips
