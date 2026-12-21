@@ -142,4 +142,4 @@ Conventions, the skeleton profile and threading: [docs/USAGE.md](docs/USAGE.md).
 
 ## License
 
-[Mozilla Public License 2.0](LICENSE); BepuPhysics is Apache-2.0.
+[Mozilla Public License 2.0](LICENSE).
