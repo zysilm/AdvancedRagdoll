@@ -50,6 +50,7 @@ internal sealed class WeaponReleaseContacts
 
     public static void MoveKinematic(BodyReference body, Vector3 target, Quaternion rotation, float dt)
     {
+        if (!BodyPose.IsUsable(target, rotation)) { body.Velocity = default; return; }
         rotation = Quaternion.Normalize(rotation);
         var deltaPosition = target - body.Pose.Position;
         if (deltaPosition.LengthSquared() > 1f)

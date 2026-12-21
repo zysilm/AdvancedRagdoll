@@ -318,10 +318,10 @@ public unsafe partial class Ragdoll : IDisposable
         knee = new KneePowerLoss(ctx);
         collapse = new GuidedCollapse(ctx, random);
         external = new ExternalBodies(ctx);
-        softTissue = new SoftTissue(ctx);
         characterColliders = new CharacterColliders(ctx);
         corpseTraversal = new CorpseTraversal(ctx);
         joints = new JointModel(ctx);
+        softTissue = new SoftTissue(ctx, joints);
         poseHold = new PoseHold(ctx, joints);
         poseWriter = new PoseWriter(ctx);
         ctx.Recorder = recorder = new Recorder(ctx);
@@ -368,6 +368,8 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     public HashSet<(int, int)>? ConnectedPairs;
     // Overlap the ragdoll's own bodies started with; a contact only resists going deeper than that.
     public StartOverlapAllowance? StartOverlap;
+    // Upper arm against chest: no contact near the shoulder.
+    public LimbRootRelief? RootRelief;
     public HashSet<int>? ExternalDynamicBodies;
     public HashSet<int>? ExternalRigDynamicBodies;
     public HashSet<int>? ExternalRigNoRagdollContactBodies;
@@ -398,7 +400,7 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
     // object reference, so extensions registered after the simulation exists are seen.
     public RagdollExtensionSet? Extensions;
 
-    public void Initialize(BepuSimulation simulation) { }
+    public void Initialize(BepuSimulation simulation) => RootRelief?.Attach(simulation);
 
     public bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
     {
@@ -623,6 +625,7 @@ partial struct RagdollNarrowPhaseCallbacks : INarrowPhaseCallbacks
         }
         else if (pair.A.Mobility == CollidableMobility.Dynamic && pair.B.Mobility == CollidableMobility.Dynamic)
         {
+            if (RootRelief?.Apply(pair.A.BodyHandle.Value, pair.B.BodyHandle.Value, ref manifold) == false) return false;
             pairMaterial.MaximumRecoveryVelocity = 0.2f;
             pairMaterial.SpringSettings = new SpringSettings(20, 2);
             StartOverlap?.Apply(pair.A.BodyHandle.Value, pair.B.BodyHandle.Value, ref manifold);

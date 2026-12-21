@@ -145,7 +145,7 @@ public unsafe partial class Ragdoll
         // Undo any soft-tissue scale writes while the skeleton is still reachable — the
         // frozen pose never refreshes scale on its own, and a revived character must not
         // keep squashed flesh.
-        RestoreSquashScalesOnDeactivate();
+        RestoreSoftTissueOnDeactivate();
 
         // If follow moved the local player's client-side render transform, snap the draw object
         // back to the frozen death position so there is no one-frame pop before the game

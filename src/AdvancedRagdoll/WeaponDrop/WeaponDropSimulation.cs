@@ -42,6 +42,7 @@ public class WeaponDropSimulation : IDisposable
     private readonly IRagdollClock clock;
     private readonly SkeletonProfile profile;
     private readonly Ragdoll ragdoll;
+    private readonly InvalidPoseLog invalidPoses;
 
     // Single shared simulation across all dropped weapons
     private BufferPool? bufferPool;
@@ -112,6 +113,7 @@ public class WeaponDropSimulation : IDisposable
         public bool BoneFrame;
         public float Reach;
         public Vector3 TargetPosition;
+        public bool Held;   // the last target was unusable: the collider stayed where it was
     }
 
     /// <summary>A simulation on the given host. <paramref name="ragdoll"/> is the character ragdoll that captures the
@@ -124,6 +126,7 @@ public class WeaponDropSimulation : IDisposable
         weapons = host.Weapons;
         settingsSource = host.Settings;
         log = host.Log;
+        invalidPoses = new InvalidPoseLog(log, "WeaponDrop");
         clock = host.Clock;
         profile = host.Profile;
         this.ragdoll = ragdoll;
@@ -265,6 +268,11 @@ public class WeaponDropSimulation : IDisposable
 
         if (!skel.HasRoot) return;
         var skelRoot = skel.Root;
+        if (!BodyPose.IsUsable(skelRoot.Position, skelRoot.Rotation))
+        {
+            invalidPoses.Skeleton(characterAddress, skel, -1, "its weapon is not released");
+            return;
+        }
         var skelWorldPos = skelRoot.Position;
         var skelWorldRot = skelRoot.Rotation;
 
@@ -403,6 +411,12 @@ public class WeaponDropSimulation : IDisposable
                 new Vector3(childMt.Translation.X, childMt.Translation.Y, childMt.Translation.Z),
                 skelWorldPos, skelWorldRot);
 
+            if (UnusableEnd(parentWorldPos, childWorldPos, parentIdx, i) is { } bad)
+            {
+                invalidPoses.Skeleton(skel.Actor, skel, bad, "no body collider is made for it");
+                continue;
+            }
+
             var segment = childWorldPos - parentWorldPos;
             var segLen = segment.Length();
             if (segLen < BodyCollisionMinSegmentLength) continue;
@@ -466,16 +480,27 @@ public class WeaponDropSimulation : IDisposable
         {
             var boneIndex = Ragdoll.ResolveBoneIndex(skel, name);
             if (boneIndex < 0 || boneIndex >= skel.BoneCount || !cache.TryGetCollisionGeometry(name, out var local)) continue;
+            BoneWorldPose(skel, boneIndex, skelWorldPos, skelWorldRot, scale, out var position, out var rotation);
+            if (!BodyPose.IsUsable(position, rotation))
+            {
+                invalidPoses.Skeleton(characterAddress, skel, boneIndex, "no body collider is made for it");
+                continue;
+            }
+            // The surface was captured on an earlier frame, so a usable pose now says nothing about it.
+            var reach = 0f;
+            foreach (var vertex in local.Vertices) reach = MathF.Max(reach, vertex.Length());
+            if (!(reach <= BodyPose.MaxReach))
+            {
+                invalidPoses.Value(characterAddress, $"body surface of '{name}' (reaches {reach} m)", position, rotation, "no body collider is made for it");
+                continue;
+            }
             BepuPhysics.Collidables.Mesh mesh;
             try { mesh = TwoSidedMesh.Create(local, bufferPool); }
             catch (Exception ex) { log.Warning(ex, $"WeaponDrop: body surface rejected for {name}"); continue; }
             var shape = simulation.Shapes.Add(mesh);
-            BoneWorldPose(skel, boneIndex, skelWorldPos, skelWorldRot, scale, out var position, out var rotation);
             var handle = simulation.Bodies.Add(BodyDescription.CreateKinematic(
                 new RigidPose(position, rotation), default(BodyVelocity),
                 new CollidableDescription(shape, 0.04f), new BodyActivityDescription(0.01f)));
-            var reach = 0f;
-            foreach (var vertex in local.Vertices) reach = MathF.Max(reach, vertex.Length());
             meshColliders.Add(handle.Value);
             result.Add(new BodyKinematicCollider
             {
@@ -522,14 +547,25 @@ public class WeaponDropSimulation : IDisposable
         var skelWorldPos = skelRoot.Position;
         var skelWorldRot = skelRoot.Rotation;
         var scale = GetCharacterScale(entry.CharacterAddress, skel);
+        var rootUsable = BodyPose.IsUsable(skelWorldPos, skelWorldRot);
 
         for (int i = 0; i < entry.BodyColliders.Count; i++)
         {
             var bc = entry.BodyColliders[i];
             var bodyRef = simulation.Bodies.GetBodyReference(bc.Handle);
+            if (!rootUsable)
+            {
+                HoldKinematicCollider(entry, i, skel, -1);
+                continue;
+            }
             if (bc.BoneFrame && bc.BoneIndex >= 0 && bc.BoneIndex < skel.BoneCount)
             {
                 BoneWorldPose(skel, bc.BoneIndex, skelWorldPos, skelWorldRot, scale, out var bonePosition, out var boneRotation);
+                if (!BodyPose.IsUsable(bonePosition, boneRotation))
+                {
+                    HoldKinematicCollider(entry, i, skel, bc.BoneIndex);
+                    continue;
+                }
                 MoveKinematicCollider(ref bc, bodyRef, bonePosition, boneRotation);
                 entry.BodyColliders[i] = bc;
                 continue;
@@ -552,6 +588,12 @@ public class WeaponDropSimulation : IDisposable
                 new Vector3(childMt.Translation.X, childMt.Translation.Y, childMt.Translation.Z),
                 skelWorldPos, skelWorldRot);
 
+            if (UnusableEnd(parentWorldPos, childWorldPos, bc.ParentBoneIndex, bc.BoneIndex) is { } bad)
+            {
+                HoldKinematicCollider(entry, i, skel, bad);
+                continue;
+            }
+
             var segment = childWorldPos - parentWorldPos;
             var segLen = segment.Length();
             Vector3 targetPosition;
@@ -571,6 +613,22 @@ public class WeaponDropSimulation : IDisposable
             MoveKinematicCollider(ref bc, bodyRef, targetPosition, targetOrientation);
             entry.BodyColliders[i] = bc;
         }
+    }
+
+    /// <summary>The end of a capsule's segment that has no usable position.</summary>
+    private static int? UnusableEnd(Vector3 parentPosition, Vector3 childPosition, int parent, int child)
+        => !BodyPose.IsUsable(parentPosition) ? parent : !BodyPose.IsUsable(childPosition) ? child : null;
+
+    /// <summary>The collider keeps its last pose, without velocity, while its bone (-1: the skeleton root) is unusable.</summary>
+    private void HoldKinematicCollider(Entry entry, int index, IHostSkeleton skel, int bone)
+    {
+        invalidPoses.Skeleton(entry.CharacterAddress, skel, bone, "the body collider stays where it is until the pose is usable");
+        var collider = entry.BodyColliders[index];
+        var bodyRef = simulation!.Bodies.GetBodyReference(collider.Handle);
+        bodyRef.Velocity = default;
+        collider.PreviousPosition = collider.TargetPosition = bodyRef.Pose.Position;
+        collider.Held = true;
+        entry.BodyColliders[index] = collider;
     }
 
     private void ParkBodyColliders(Entry entry)
@@ -595,6 +653,15 @@ public class WeaponDropSimulation : IDisposable
         collider.PreviousPosition = bodyRef.Pose.Position;
         collider.TargetPosition = targetPosition;
         floorContacts.ObserveMotion(collider.Handle.Value, targetPosition - collider.PreviousPosition);
+        if (collider.Held)
+        {
+            // Back after unusable frames: the way travelled meanwhile is not one frame's motion.
+            collider.Held = false;
+            bodyRef.Pose = new RigidPose(targetPosition, Quaternion.Normalize(targetOrientation));
+            bodyRef.Velocity = default;
+            bodyRef.Awake = true;
+            return;
+        }
         WeaponReleaseContacts.MoveKinematic(bodyRef, targetPosition, targetOrientation, 1f / 60f);
     }
 
@@ -630,8 +697,11 @@ public class WeaponDropSimulation : IDisposable
         // Read the actual rendered weapon when the delay expires. A character hand bone is
         // not the weapon root: attachment offsets and rotations differ by weapon/slot.
         if (!weapons.TryGetRoot(weaponDraw, out var worldPos, out var worldRot)) return null;
-        if (!float.IsFinite(worldPos.LengthSquared()) || !float.IsFinite(worldRot.LengthSquared()) || worldRot.LengthSquared() < 1e-8f)
+        if (!BodyPose.IsUsable(worldPos, worldRot))
+        {
+            invalidPoses.Value(weaponDraw, "weapon root", worldPos, worldRot, "this weapon is not released");
             return null;
+        }
         worldRot = Quaternion.Normalize(worldRot);
         var mesh = fine ? ragdoll.TryBuildWeaponMesh(weaponDraw) : null;
         if (mesh != null)
@@ -691,7 +761,7 @@ public class WeaponDropSimulation : IDisposable
         // Longest axis of the bone AABB; pad a little since bones rarely reach the mesh tip. Clamp to
         // sane weapon lengths so a stray bone can't produce an absurd box.
         var longest = MathF.Max(span.X, MathF.Max(span.Y, span.Z)) * scale;
-        if (longest < 0.05f) return 0f;
+        if (!(longest >= 0.05f)) return 0f;   // also when a bone is not a number
         return Math.Clamp(longest * 0.6f, 0.05f, 0.8f);
     }
 

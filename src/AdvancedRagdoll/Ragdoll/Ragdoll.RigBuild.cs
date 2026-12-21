@@ -56,7 +56,7 @@ public unsafe partial class Ragdoll
         rigBuilder.ClearSoftBodies();
         // Squash state must not survive into a new rig: stale TouchedScale/BaseScale entries
         // from the previous corpse would map onto different bone indices.
-        softTissue.BeginRig();
+        softTissue.BeginRig(skel);
 
         foreach (var def in BoneDefs)
         {
@@ -132,6 +132,7 @@ public unsafe partial class Ragdoll
         var connectedPairs = !genericSkeleton
             ? new HashSet<(int, int)>()
             : null;
+        var rootRelief = genericSkeleton ? null : new LimbRootRelief();
 
         rigBuilder.ResolveSolverBudget(targetIsLocalPlayer, genericSkeleton, out var solverIterations, out var solverSubsteps);
 
@@ -141,6 +142,7 @@ public unsafe partial class Ragdoll
             {
                 ConnectedPairs = connectedPairs,
                 StartOverlap = startOverlap = new StartOverlapAllowance(),
+                RootRelief = rootRelief,
                 ExternalDynamicBodies = externalDynamicBodyHandles,
                 ExternalRigDynamicBodies = externalRigDynamicBodyHandles,
                 ExternalRigNoRagdollContactBodies = externalRigNoRagdollContactBodyHandles,
@@ -292,7 +294,8 @@ public unsafe partial class Ragdoll
         // excluded cloth/weapon/breast bones (which keep their tiny literal masses).
         log.Info($"[Ragdoll Init] Anthropometric mass: resolved total = {bodies.TotalMass:F2} kg (body mass = {RagdollTuning.BodyMass:F1} kg)");
 
-        rigBuilder.CreateJoints(BoneDefs, bonePoses, bindPoseHingeFrames, connectedPairs);
+        rigBuilder.CreateJoints(BoneDefs, bonePoses, bindPoseHingeFrames, connectedPairs, rootRelief);
+        softTissue.BuildPads(skel, structuralMeshFits);
 
         // Nothing to simulate (e.g. a non-humanoid skeleton with no qualifying segments).
         // Bail BEFORE freezing the animation — freezing a rig we can't drive would leave the
@@ -494,6 +497,8 @@ public unsafe partial class Ragdoll
         // Soft-tissue (SoftBody) rig bodies — excluded from ALL contact generation (see
         // RagdollNarrowPhaseCallbacks.SoftBodyBodies).
         private readonly HashSet<int> softBodyBodyHandles = new();
+        // Links of a soft chain (a soft body hanging from another): they dangle, with the springs they were authored with.
+        private readonly HashSet<string> softChainLinks = new(StringComparer.Ordinal);
 
         internal RigBuilder(SimulationContext ctx, MeshVolumes meshVolumes, StructuralFit structuralFit,
             JointModel joints, SoftTissue softTissue)
@@ -669,6 +674,27 @@ public unsafe partial class Ragdoll
             float requiredRigLift = 0f;
             float initialMeshPenetration = 0f;
             string initialMeshPenetrationBone = string.Empty;
+
+            // Does the bone have a child away from it, so that its segment has a direction?
+            bool HasChildApart(Span<BoneQs> bones, string name, int bone, Vector3 position)
+            {
+                if (boneToFirstChild.TryGetValue(name, out var first))
+                    return boneWorldPositions.TryGetValue(first, out var at) && Vector3.Distance(at, position) > 0.01f;
+                if (!skelFirstChild.TryGetValue(bone, out var index) || index >= skel.BoneCount) return false;
+                var t = bones[index].Translation;
+                return Vector3.Distance(ctx.ModelToWorld(new Vector3(t.X, t.Y, t.Z)), position) > 0.01f;
+            }
+
+            // A soft body that hangs from another one apart from it, or carries one, is a link of a chain: it dangles.
+            foreach (var def in BoneDefs)
+                if (def.SoftBody && def.ParentName != null && defByName.TryGetValue(def.ParentName, out var link) && link.SoftBody &&
+                    boneWorldPositions.TryGetValue(def.Name, out var at) && boneWorldPositions.TryGetValue(def.ParentName, out var from) &&
+                    Vector3.Distance(at, from) > 0.01f)
+                {
+                    softChainLinks.Add(def.Name);
+                    softChainLinks.Add(def.ParentName);
+                }
+
             foreach (var def in BoneDefs)
             {
                 if (!nameToIndex.TryGetValue(def.Name, out var boneIdx)) continue;
@@ -679,6 +705,11 @@ public unsafe partial class Ragdoll
                 float segmentHalfLength;
                 var ragdollShapeScale = CollisionScale(ctx.RootScale);
                 float effectiveHalfLength = ResolveBodyHalfLength(def) * ragdollShapeScale;
+                // A limb with a thickness of its own reaches from its joint to the next one, whatever the race's bones
+                // measure: a fixed length left the far half of a long arm without a body, and other limbs went through it.
+                var limbLength = def.LimbThickness > 0f && boneToFirstChild.TryGetValue(def.Name, out var limbEnd)
+                    ? joints.ReferenceDistance(def.Name, limbEnd) * ragdollShapeScale : 0f;
+                if (limbLength > 0f) effectiveHalfLength = limbLength * 0.5f;
                 Quaternion capsuleWorldRot;
                 var fittedShapeCenterOffset = Vector3.Zero;
                 var preserveAnatomicalLength = def.Joint == JointType.Hinge;
@@ -722,6 +753,13 @@ public unsafe partial class Ragdoll
                     fittedShapeCenterOffset = Vector3.Transform(
                         worldOffset, Quaternion.Inverse(capsuleWorldRot));
                 }
+                else if (!HasChildApart(pose, def.Name, boneIdx, boneWorldPos) &&
+                         TryGetSoftTissueForward(skeletonProfile, def, joints, boneWorldRot, out var softForward))
+                {
+                    capsuleCenter = boneWorldPos + effectiveHalfLength * softForward;
+                    segmentHalfLength = effectiveHalfLength;
+                    capsuleWorldRot = CreateCapsuleRotation(softForward, boneWorldRot);
+                }
                 else if (boneToFirstChild.TryGetValue(def.Name, out var childName) &&
                     boneWorldPositions.TryGetValue(childName, out var childWorldPos))
                 {
@@ -735,7 +773,7 @@ public unsafe partial class Ragdoll
                         // (e.g., shin capsule overshoots the foot when the knee is bent).
                         // Use 45% of segment length (not 50% minus radius) to preserve capsule
                         // elongation for rotational stability — near-spheres lose orientation.
-                        var maxHalf = MathF.Max(0.02f, segLen * 0.45f);
+                        var maxHalf = MathF.Max(0.02f, segLen * (limbLength > 0f ? 0.5f : 0.45f));
                         if (!preserveAnatomicalLength && effectiveHalfLength > maxHalf)
                         {
                             log.Info($"[Ragdoll Init] '{def.Name}' capsule clamped: halfLen {effectiveHalfLength:F3} -> {maxHalf:F3} (segLen={segLen:F3})");
@@ -855,6 +893,15 @@ public unsafe partial class Ragdoll
                     runtimeColliderShape = RagdollColliderShape.Capsule;
                     shapeRadius = meshGeometry.RadiusX * ragdollShapeScale;
                     shapeHalfLength = effectiveHalfLength;
+                }
+                else if (limbLength > 0f)
+                {
+                    // Round, as an arm is: it lies on whichever side it comes down on, and is as thick there as the skin.
+                    runtimeColliderShape = RagdollColliderShape.Capsule;
+                    var least = ResolveBoxHalfExtents(def, 0f);
+                    shapeRadius = MathF.Max(def.LimbThickness * limbLength, MathF.Min(least.X, least.Z) * ragdollShapeScale);
+                    // Its round ends reach half their radius past the joints.
+                    shapeHalfLength = MathF.Max(0.01f, effectiveHalfLength - shapeRadius * 0.5f);
                 }
                 else if (def.ColliderShape == RagdollColliderShape.Box)
                 {
@@ -999,7 +1046,9 @@ public unsafe partial class Ragdoll
                 }
 
                 bodyInertia = ApplyLimbInertia(
-                    bodyInertia, def, meshVolume != null || useStructuralMeshGeometry || def.HasMeshFit);
+                    bodyInertia, def, meshVolume != null || useStructuralMeshGeometry || def.HasMeshFit || limbLength > 0f);
+                if (def.SoftBody && meshVolume == null && !softChainLinks.Contains(def.Name))
+                    SoftTissue.SpreadInertia(ref bodyInertia, Vector3.Distance(capsuleCenter, boneWorldPos));
 
                 // Allow sleeping even with settle collision; external kinematic colliders can wake
                 // the corpse on contact, while permanent awake bodies keep solving tiny jitter.
@@ -1128,7 +1177,8 @@ public unsafe partial class Ragdoll
 
         /// <summary>Pass 3: each joint's own constraints, the connected pairs and the soft-tissue leashes.</summary>
         internal void CreateJoints(RagdollBoneDef[] BoneDefs, BonePoses poses,
-            Dictionary<string, BindPoseHingeFrame> bindPoseHingeFrames, HashSet<(int, int)>? connectedPairs)
+            Dictionary<string, BindPoseHingeFrame> bindPoseHingeFrames, HashSet<(int, int)>? connectedPairs,
+            LimbRootRelief? rootRelief)
         {
             var simulation = ctx.Simulation!;
             var boneWorldPositions = poses.WorldPositions;
@@ -1196,14 +1246,21 @@ public unsafe partial class Ragdoll
                     var parentRb = ragdollBones.Find(r => r.BoneIndex == rb.ParentBoneIndex);
                     if (parentRb.ParentBoneIndex >= 0 && boneIdxToBodyHandle.TryGetValue(parentRb.ParentBoneIndex, out var grandparentHandle))
                     {
-                        lo = Math.Min(rb.BodyHandle.Value, grandparentHandle.Value);
-                        hi = Math.Max(rb.BodyHandle.Value, grandparentHandle.Value);
-                        connectedPairs.Add((lo, hi));
+                        // The upper arm reaches across the body: it does meet the chest, away from the shoulder.
+                        if (rootRelief != null && IsUpperArmBone(skeletonProfile, rb.Name))
+                            rootRelief.Add(rb.BodyHandle.Value, grandparentHandle.Value, rb.CapsuleHalfLength);
+                        else
+                        {
+                            lo = Math.Min(rb.BodyHandle.Value, grandparentHandle.Value);
+                            hi = Math.Max(rb.BodyHandle.Value, grandparentHandle.Value);
+                            connectedPairs.Add((lo, hi));
+                        }
                     }
                 }
 
                 // Find the bone definition for this bone
                 RagdollBoneDef boneDef = default;
+                (ConstraintHandle Handle, SwingLimit Limit)? softCone = null;
                 foreach (var def in BoneDefs)
                     if (def.Name == rb.Name) { boneDef = def; break; }
 
@@ -1596,6 +1653,7 @@ public unsafe partial class Ragdoll
                             };
                             var swingHandle = simulation.Solver.Add(rb.BodyHandle, parentHandle, swingLimit);
                             joints.RecordSwingLimit(rb.Name, swingHandle, swingLimit);
+                            softCone = (swingHandle, swingLimit);
                             joints.AddSwingStressMonitor(new SwingStressMonitor
                             {
                                 Bone = rb.Name,
@@ -1699,7 +1757,7 @@ public unsafe partial class Ragdoll
                     }
                 }
 
-                // Angular constraint: soft bodies use AngularServo (spring return to rest pose),
+                // Angular constraint: soft bodies use AngularServo (spring return to the rest shape),
                 // rigid bodies use AngularMotor (velocity damping only).
                 if (boneDef.SoftBody)
                 {
@@ -1707,34 +1765,27 @@ public unsafe partial class Ragdoll
                     // Weld above), not Identity: the child capsule is aligned along parent→bone
                     // while the parent capsule follows its own segment, so an Identity target
                     // would wrench the soft bone toward the parent's orientation the instant the
-                    // ragdoll fires — a visible twist snap on activation.
-                    simulation.Solver.Add(rb.BodyHandle, parentHandle,
-                        new AngularServo
-                        {
-                            TargetRelativeRotationLocalA = Quaternion.Normalize(
-                                Quaternion.Inverse(childBodyRef.Pose.Orientation) * parentBodyRef.Pose.Orientation),
-                            // Finite force cap (was float.MaxValue): the spring settings define the
-                            // stiffness; the cap only saturates when the servo FIGHTS another
-                            // constraint (SwingLimit at the cone edge), where unlimited torque on a
-                            // centimeter-scale body is exactly what flings it.
-                            ServoSettings = new ServoSettings(float.MaxValue, 0f, 100f),
-                            SpringSettings = new SpringSettings(boneDef.SoftServoFreq, boneDef.SoftServoDamp),
-                        });
-
-                    // Leash: remember the assembly offset so a diverging soft body can be snapped
-                    // back to its anchor instead of dragging its skinned flesh off-screen.
-                    softTissue.AddLeash(new SoftBodyLeash
+                    // ragdoll fires — a visible twist snap on activation. Soft tissue eases from there to
+                    // its reference pose (Ragdoll.SoftTissueShape.cs).
+                    var servo = new AngularServo
                     {
-                        Child = rb.BodyHandle,
-                        Parent = parentHandle,
-                        Name = rb.Name,
-                        MaxDistance = Vector3.Distance(childBodyRef.Pose.Position, parentBodyRef.Pose.Position) + 0.35f,
-                        RelPos = Vector3.Transform(
-                            childBodyRef.Pose.Position - parentBodyRef.Pose.Position,
-                            Quaternion.Inverse(parentBodyRef.Pose.Orientation)),
-                        RelRot = Quaternion.Normalize(
-                            Quaternion.Inverse(parentBodyRef.Pose.Orientation) * childBodyRef.Pose.Orientation),
-                    });
+                        TargetRelativeRotationLocalA = Quaternion.Normalize(
+                            Quaternion.Inverse(childBodyRef.Pose.Orientation) * parentBodyRef.Pose.Orientation),
+                        // Finite force cap (was float.MaxValue): the spring settings define the
+                        // stiffness; the cap only saturates when the servo FIGHTS another
+                        // constraint (SwingLimit at the cone edge), where unlimited torque on a
+                        // centimeter-scale body is exactly what flings it.
+                        ServoSettings = new ServoSettings(float.MaxValue, 0f, 100f),
+                        SpringSettings = new SpringSettings(softChainLinks.Contains(rb.Name)
+                            ? boneDef.SoftServoFreq
+                            : SoftTissue.ServoFrequency(boneDef.SoftServoFreq, childBodyRef.LocalInertia, childLocalAnchor),
+                            boneDef.SoftServoDamp),
+                    };
+
+                    // The joint also leashes the body: a diverging one is snapped back to its anchor
+                    // instead of dragging its skin off-screen.
+                    softTissue.AddJoint(rb.Name, parentBoneName, rb.BodyHandle, parentHandle, childLocalAnchor, parentLocalAnchor,
+                        frame, servo, simulation.Solver.Add(rb.BodyHandle, parentHandle, servo), softCone);
                 }
                 else
                 {
@@ -1815,9 +1866,13 @@ public unsafe partial class Ragdoll
 
         // a6-12
         /// <summary>Simulation teardown: the set of soft-tissue bodies.</summary>
-        internal void Teardown() => softBodyBodyHandles.Clear();
+        internal void Teardown() => ClearSoftBodies();
 
         /// <summary>A new rig: no soft-tissue bodies yet.</summary>
-        internal void ClearSoftBodies() => softBodyBodyHandles.Clear();
+        internal void ClearSoftBodies()
+        {
+            softBodyBodyHandles.Clear();
+            softChainLinks.Clear();
+        }
     }
 }

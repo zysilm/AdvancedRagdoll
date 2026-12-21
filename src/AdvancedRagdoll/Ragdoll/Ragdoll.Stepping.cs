@@ -659,6 +659,7 @@ public unsafe partial class Ragdoll
                 water.ApplyForces(FixedTimestep);
                 var steppedExternally = false;
                 if (extensionSet.Step.Length != 0) extensionSet.OnSubstep(FixedTimestep, ref steppedExternally);
+                StepSoftTissueRest(FixedTimestep);
                 if (!steppedExternally) StepPhysicsSimulation(FixedTimestep);
                 stepper.ClampVelocities(maxLinear, maxAngular);
                 ApplyStandingAnchorCorrection();
@@ -706,6 +707,7 @@ public unsafe partial class Ragdoll
     {
         var pose = skel.ModelPose;
 
+        softTissue.RestorePressed(skel);
         poseWriter.BeginFrame(skel, pose);
 
         stepper.CountFrame();
@@ -771,6 +773,7 @@ public unsafe partial class Ragdoll
         // of the frame (position/rotation writes leave the scale channel untouched, so order
         // within the frame only matters for reading an unmodified base scale on first touch).
         UpdateSquashAndStretch(skel, dt);
+        softTissue.Flatten(skel, dt);
 
         // Dismemberment POC: collapse each selected limb's whole bone subtree to ~0 scale so it
         // vanishes from the body (the "hide" half of hide-and-substitute). Done last so it overrides

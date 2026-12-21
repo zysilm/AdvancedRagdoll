@@ -569,6 +569,7 @@ public unsafe partial class Ragdoll
         public SkeletonBoneRole AnatomicalRole;
         public RagdollColliderShape ColliderShape;
         public Vector3 BoxHalfExtents;
+        public float LimbThickness;    // see SkeletonBoneDefinition.LimbThickness
         public bool SoftBody;          // use soft springs + AngularServo (for breast/jiggle)
         public float SoftSpringFreq;   // BallSocket frequency (Hz)
         public float SoftSpringDamp;   // BallSocket damping ratio
@@ -652,6 +653,7 @@ public unsafe partial class Ragdoll
                 BoxHalfExtentX = d.BoxHalfExtentX,
                 BoxHalfExtentY = d.BoxHalfExtentY,
                 BoxHalfExtentZ = d.BoxHalfExtentZ,
+                LimbThickness = d.LimbThickness,
                 Description = d.Description,
                 SoftBody = d.SoftBody,
                 SoftSpringFreq = d.SoftSpringFreq,
@@ -952,6 +954,7 @@ public unsafe partial class Ragdoll
                 AnatomicalRole = (SkeletonBoneRole)c.AnatomicalRole,
                 ColliderShape = (RagdollColliderShape)c.ColliderShape,
                 BoxHalfExtents = new Vector3(c.BoxHalfExtentX, c.BoxHalfExtentY, c.BoxHalfExtentZ),
+                LimbThickness = c.LimbThickness,
                 SoftBody = c.SoftBody,
                 SoftSpringFreq = c.SoftSpringFreq,
                 SoftSpringDamp = c.SoftSpringDamp,

@@ -79,18 +79,8 @@ public unsafe partial class Ragdoll
     // can overshoot and fling one — the skinned vertices weighted to it stretch toward the
     // horizon and that flesh region visually VANISHES (the randomly-disappearing-mesh report).
     // The leash snaps any soft body that strays past its assembly distance (or NaNs) straight
-    // back to its assembly-time offset from its anchor and zeroes its velocity. Every firing
+    // back to its rest shape on its anchor and zeroes its velocity. Every firing
     // is logged (budgeted) so field reports can tell containment from other causes.
-
-    private struct SoftBodyLeash
-    {
-        public BepuPhysics.BodyHandle Child;
-        public BepuPhysics.BodyHandle Parent;
-        public string Name;
-        public float MaxDistance;
-        public Vector3 RelPos;      // child body position in parent body local space at assembly
-        public Quaternion RelRot;   // child body orientation in parent local space at assembly
-    }
 
     // Squash & stretch and the soft-body leashes (Ragdoll.SoftTissue.cs).
     private readonly SoftTissue softTissue;
@@ -100,22 +90,23 @@ public unsafe partial class Ragdoll
 
     private void ContainSoftTissueBodies() => softTissue.ContainSoftTissueBodies();
 
-    private void RestoreSquashScalesOnDeactivate() => softTissue.RestoreSquashScalesOnDeactivate();
+    private void RestoreSoftTissueOnDeactivate() => softTissue.RestoreOnDeactivate();
 
     /// <summary>
     /// Soft-tissue squash &amp; stretch (the per-bone compression springs and the base scales they multiply) and the
-    /// leashes that contain the soft bodies. The rig build fills the leashes; the bone definitions and the frame
+    /// leashes that contain the soft bodies; their rest shape and their flattening on the ground are in
+    /// Ragdoll.SoftTissueShape.cs. The rig build fills the joints; the bone definitions and the frame
     /// counter are passed in. A component (docs/ARCHITECTURE.md §8).
     /// </summary>
-    private sealed class SoftTissue
+    private sealed partial class SoftTissue
     {
         private readonly SimulationContext ctx;
+        private readonly JointModel joints;
 
         private SquashState[]? squashStates;
-        private readonly System.Collections.Generic.List<SoftBodyLeash> softBodyLeashes = new();
         private int softLeashLogBudget;
 
-        internal SoftTissue(SimulationContext ctx) { this.ctx = ctx; }
+        internal SoftTissue(SimulationContext ctx, JointModel joints) { this.ctx = ctx; this.joints = joints; }
 
         private const float SquashImpactDeltaV = 1.5f;   // m/s of per-frame Δv before a kick registers
         // Kick goes STRAIGHT into the compression value, not its velocity: a velocity impulse into
@@ -295,10 +286,9 @@ public unsafe partial class Ragdoll
         internal void ContainSoftTissueBodies()
         {
             var simulation = ctx.Simulation;
-            if (simulation == null || softBodyLeashes.Count == 0) return;
-            for (int i = 0; i < softBodyLeashes.Count; i++)
+            if (simulation == null || softJoints.Count == 0) return;
+            foreach (var leash in softJoints)
             {
-                var leash = softBodyLeashes[i];
                 var child = simulation.Bodies.GetBodyReference(leash.Child);
                 var parent = simulation.Bodies.GetBodyReference(leash.Parent);
                 var pp = parent.Pose.Position;
@@ -312,8 +302,9 @@ public unsafe partial class Ragdoll
                 if (!broken && Vector3.Distance(cp, pp) <= leash.MaxDistance)
                     continue;
 
-                child.Pose.Position = pp + Vector3.Transform(leash.RelPos, parent.Pose.Orientation);
-                child.Pose.Orientation = Quaternion.Normalize(parent.Pose.Orientation * leash.RelRot);
+                child.Pose.Orientation = Quaternion.Normalize(parent.Pose.Orientation * leash.Shape);
+                child.Pose.Position = pp + Vector3.Transform(leash.ParentAnchor, parent.Pose.Orientation) -
+                                      Vector3.Transform(leash.ChildAnchor, child.Pose.Orientation);
                 child.Velocity.Linear = parent.Velocity.Linear;
                 child.Velocity.Angular = Vector3.Zero;
 
@@ -322,22 +313,23 @@ public unsafe partial class Ragdoll
                     softLeashLogBudget--;
                     ctx.Log.Warning($"SoftTissue: contained '{leash.Name}' — " +
                                 (broken ? "NaN pose" : $"strayed {Vector3.Distance(cp, pp):F2}m from anchor (leash {leash.MaxDistance:F2}m)") +
-                                "; snapped back to assembly offset.");
+                                "; snapped back to its rest shape.");
                 }
             }
         }
 
         /// <summary>Deactivate-time restore: guarded skeleton re-acquisition (the actor may be
-        /// mid-teardown), then base-scale write-back and state drop.</summary>
-        internal void RestoreSquashScalesOnDeactivate()
+        /// mid-teardown), then the flattening taken out, base-scale write-back and state drop.</summary>
+        internal void RestoreOnDeactivate()
         {
-            if (squashStates == null) return;
+            if (squashStates == null && pressed.Count == 0) return;
             try
             {
                 if (ctx.TargetCharacterAddress != nint.Zero &&
                     ctx.Actors.GameRunning &&
                     ctx.Skeletons.TryGetSkeleton(ctx.TargetCharacterAddress) is { } skel)
                 {
+                    RestorePressed(skel);
                     RestoreSquashScales(skel);
                 }
             }
@@ -346,21 +338,18 @@ public unsafe partial class Ragdoll
                 ctx.Log.Warning(ex, "Ragdoll: failed to restore soft-tissue scales on deactivate");
             }
             squashStates = null;
+            pressed.Clear();
         }
 
         // a6-10: what the rig build (RigBuilder) resets and fills in, at the same points as before.
-        /// <summary>A new rig: no leashes, and no squash state carried over from the previous corpse.</summary>
-        internal void BeginRig()
+        /// <summary>A new rig: no joints, and neither squash nor flattening carried over from the previous corpse.</summary>
+        internal void BeginRig(IHostSkeleton skel)
         {
-            softBodyLeashes.Clear();
+            RestorePressed(skel);
+            softJoints.Clear();
+            restsOnReference.Clear();
+            pads.Clear();
             squashStates = null;
-        }
-
-        /// <summary>A soft body's leash, made when its joint is built; the leash log budget starts again.</summary>
-        internal void AddLeash(SoftBodyLeash leash)
-        {
-            softBodyLeashes.Add(leash);
-            softLeashLogBudget = 6;
         }
     }
 }
