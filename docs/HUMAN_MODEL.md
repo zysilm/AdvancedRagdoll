@@ -9,7 +9,8 @@ of falls.
 All of it acts in joint space, as constraints between a joint's two bodies, or as contact materials. The passive
 moments act inside the solver: each step a curve is linearised where the joint is (`PassiveTissue.Linearise`) and
 applied as a spring with the curve's local stiffness, damped by the tissue's viscosity, so it shares the solve with
-gravity, the contacts and the joints. Nothing pushes against the world and nothing assigns a pose.
+gravity, the contacts and the joints. (The one exception is the viscosity of the shank's axial rotation, an implicit
+impulse; see [the knee](#legs-hip-knee-ankle).) Nothing pushes against the world and nothing assigns a pose.
 
 The ranges of motion and the segment masses are the skeleton profile's (the host's data). Where the profile has no
 range, the library uses the defaults named below.
@@ -86,7 +87,10 @@ the hyperextension bound. The passive moment inside the range is the leg model a
 reference pose at the knee's present flexion. The range is nearly nil with the knee straight and opens with flexion,
 external rotation more than internal. It is a hard stop that, as the knee extends and the range narrows, follows only
 as far as the shank has come back (it never pushes); the passive tissue's wall at the range turns the shank back, and
-its pull on the knee angle (the range depends on it) makes the pair one potential.
+its pull on the knee angle (the range depends on it) makes the pair one potential. Both act in the solver: the wall as
+a spring about the shank's axis, set each step from its curve where the shank is, and the pull as a moment about the
+knee axis. The viscosity acts as an implicit impulse on the shank's axial motion before the solve, so it only ever
+takes speed out and does not resist the stop's own correction.
 
 | What | Numbers and where they come from |
 | --- | --- |
@@ -312,5 +316,5 @@ pose: `KneeBuckle` from a standing pose, a hold of the legs from a kneeling or l
   Shown from 1.0 s after the grip to 3.0 s after the release. The grips are the library's grab constraints. At the
   release the lowest bone hangs 0.54 m (Normal) and 0.51 m (Biomechanics) above the ground; the knees are bent 18° and
   4° (Normal) and 7° and 8° (Biomechanics), and the head is tilted 4° (Normal) and 37° (Biomechanics) from the line of
-  the trunk. While the body is being pulled up, the fastest held bone reaches 19.5 m/s (Normal) and 9.9 m/s
-  (Biomechanics). After the release no bone moves faster than 5 cm/s from 2.4 s (Normal) and 2.2 s (Biomechanics) on.
+  the trunk. While the body is being pulled up, the fastest held bone reaches 19.5 m/s (Normal) and 9.6 m/s
+  (Biomechanics). After the release no bone moves faster than 5 cm/s from 2.4 s (Normal) and 3.0 s (Biomechanics) on.
