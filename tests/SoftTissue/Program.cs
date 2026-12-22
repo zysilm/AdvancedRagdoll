@@ -165,7 +165,7 @@ internal sealed class SoftBody : IDisposable, IHostSkeletonSource
     {
         var profile = (SkeletonProfile)typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(GoldenHumanoid.Profile, null)!;
-        typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.BoneDefinitions))!.SetValue(profile,
+        typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.BoneDefinitions), BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(profile,
             profile.BoneDefinitions.AddRange(new[] { "breast_l", "breast_r" }.Select(name => new SkeletonBoneDefinition
             {
                 Name = name, SkeletonParent = "spine_c", CapsuleRadius = 0.06f, CapsuleHalfLength = 0.045f, Mass = 0.1f,

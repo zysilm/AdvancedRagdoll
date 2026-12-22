@@ -669,7 +669,7 @@ public unsafe partial class Ragdoll
             // Anatomical hinges keep their profile length instead; ORZ-style death poses can
             // collapse the observed knee/elbow segment and bake a fake short limb into physics.
             var massByBone = !genericSkeleton
-                ? BuildMassBudget(skeletonProfile, BoneDefs, nameToIndex, RagdollTuning.BodyMass)
+                ? BuildMassBudget(skeletonProfile, BoneDefs, nameToIndex, skeletonProfile.MassBudget.TotalMass)
                 : null;
             float resolvedTotalMass = 0f; // Tier D: sum of all enabled bodies' effective mass.
             float requiredRigLift = 0f;
@@ -722,6 +722,8 @@ public unsafe partial class Ragdoll
                         structuralMeshFit.AxisBoneLocal, boneWorldRot), Vector3.UnitY);
                     var worldOffset = Vector3.Transform(
                         structuralMeshFit.CenterBoneLocal * ragdollShapeScale, boneWorldRot);
+                    // The frame the fit was measured in (StructuralMeshFitter.TryFit): the bone's own Z, whatever the
+                    // definition's SectionAxis says.
                     capsuleWorldRot = CreateCapsuleRotation(worldAxis, boneWorldRot);
                     if (structuralMeshFit.RollRadians != 0f)
                     {
@@ -748,7 +750,7 @@ public unsafe partial class Ragdoll
                     var scaledOffset = def.MeshFitCenterModelOffset * ctx.RootScale;
                     var worldOffset = Vector3.Transform(scaledOffset, ctx.RootRotation);
 
-                    capsuleWorldRot = CreateCapsuleRotation(worldAxis, boneWorldRot);
+                    capsuleWorldRot = CreateCapsuleRotation(worldAxis, boneWorldRot, def.SectionAxis);
                     capsuleCenter = boneWorldPos + worldOffset;
                     segmentHalfLength = 0f;
                     fittedShapeCenterOffset = Vector3.Transform(
@@ -759,7 +761,7 @@ public unsafe partial class Ragdoll
                 {
                     capsuleCenter = boneWorldPos + effectiveHalfLength * softForward;
                     segmentHalfLength = effectiveHalfLength;
-                    capsuleWorldRot = CreateCapsuleRotation(softForward, boneWorldRot);
+                    capsuleWorldRot = CreateCapsuleRotation(softForward, boneWorldRot, def.SectionAxis);
                 }
                 else if (boneToFirstChild.TryGetValue(def.Name, out var childName) &&
                     boneWorldPositions.TryGetValue(childName, out var childWorldPos))
@@ -788,7 +790,7 @@ public unsafe partial class Ragdoll
                         var segDir = segment / segLen;
                         capsuleCenter = boneWorldPos + effectiveHalfLength * segDir;
                         segmentHalfLength = effectiveHalfLength;
-                        capsuleWorldRot = CreateCapsuleRotation(segment, boneWorldRot);
+                        capsuleWorldRot = CreateCapsuleRotation(segment, boneWorldRot, def.SectionAxis);
                     }
                     else
                     {
@@ -827,7 +829,7 @@ public unsafe partial class Ragdoll
                         var dir = toSkelChild / toSkelChildLen;
                         capsuleCenter = boneWorldPos + effectiveHalfLength * dir;
                         segmentHalfLength = effectiveHalfLength;
-                        capsuleWorldRot = CreateCapsuleRotation(toSkelChild, boneWorldRot);
+                        capsuleWorldRot = CreateCapsuleRotation(toSkelChild, boneWorldRot, def.SectionAxis);
                     }
                     else
                     {
@@ -851,7 +853,7 @@ public unsafe partial class Ragdoll
                         var dir = fromParent / fromParentLen;
                         capsuleCenter = boneWorldPos + effectiveHalfLength * dir;
                         segmentHalfLength = effectiveHalfLength;
-                        capsuleWorldRot = CreateCapsuleRotation(fromParent, boneWorldRot);
+                        capsuleWorldRot = CreateCapsuleRotation(fromParent, boneWorldRot, def.SectionAxis);
                     }
                     else
                     {

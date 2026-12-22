@@ -175,6 +175,8 @@ public unsafe partial class Ragdoll
             var head = ResolveBoneIndex(skel, l.Head);
             // The thigh nearly to the knee: dropping to the knees on a trunk (20 cm thick) starts it, kneeling on a limb
             // or beside one (under 12 cm) does not reach it. The upper arm without the elbow, which moves with the forearm.
+            // The knee: the short segment below it, or the lower leg on a skeleton without one.
+            string KneeEnd(bool left) => l.Shin.For(left).Length > 0 ? l.Shin.For(left) : l.Calf.For(left);
             Part Limb(string name, string end, float along, float radius) =>
                 Make(name, ResolveBoneIndex(skel, name), ResolveBoneIndex(skel, end), along, radius, false);
             parts =
@@ -182,7 +184,7 @@ public unsafe partial class Ragdoll
                 Make(l.Head, head, head, 0f, .105f, true),
                 Make(l.Chest, chest, pelvis, .5f, .125f, true),
                 Make(l.Pelvis, pelvis, chest, .5f, .105f, true),
-                Limb(l.Thigh.Left, l.Shin.Left, .85f, .075f), Limb(l.Thigh.Right, l.Shin.Right, .85f, .075f),
+                Limb(l.Thigh.Left, KneeEnd(true), .85f, .075f), Limb(l.Thigh.Right, KneeEnd(false), .85f, .075f),
                 Limb(l.UpperArm.Left, l.Forearm.Left, .7f, .05f), Limb(l.UpperArm.Right, l.Forearm.Right, .7f, .05f),
             ];
         }

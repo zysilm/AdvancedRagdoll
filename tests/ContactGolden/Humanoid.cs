@@ -115,7 +115,7 @@ internal static class GoldenHumanoid
         CapsuleHalfLength = halfLength,
         Mass = mass,
         SwingLimit = swing,
-        JointType = joint,
+        Joint = (JointKind)joint,
         TwistMinAngle = twistMin,
         TwistMaxAngle = twistMax,
     };

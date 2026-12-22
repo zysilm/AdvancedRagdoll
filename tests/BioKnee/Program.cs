@@ -452,10 +452,10 @@ static void Rotate(SyntheticSkeleton skeleton, int pivotBone, int[] bones, Quate
 static SkeletonProfile WithKneeHingeFrames(SkeletonProfile source)
 {
     var copy = (SkeletonProfile)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SkeletonProfile));
-    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public))
+    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         if (property.CanWrite)
             property.SetValue(copy, property.GetValue(source));
-    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.HingeFrameTargets))!.SetValue(copy, ImmutableArray.Create(
+    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.HingeFrameTargets), BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(copy, ImmutableArray.Create(
         new HingeFrameTarget("leg_b_l", "leg_a_l", "leg_c_l"),
         new HingeFrameTarget("leg_b_r", "leg_a_r", "leg_c_r"),
         new HingeFrameTarget("leg_c_l", "leg_b_l", "leg_d_l"),

@@ -312,7 +312,7 @@ public unsafe partial class Ragdoll : IDisposable
         surfaceRuntime = new SurfaceRuntime(ctx);
         ground = new Ground(ctx);
         standing = new StandingSupport(ctx);
-        grab = new Grab(ctx);
+        grab = new Grips(ctx);
         impacts = new Impacts(ctx);
         strike = new WeaponStrike(ctx);
         knee = new KneePowerLoss(ctx);

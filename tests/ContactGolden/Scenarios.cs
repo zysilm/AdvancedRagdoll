@@ -11,6 +11,39 @@ using AdvancedRagdoll.Tests;
 
 internal static class Scenarios
 {
+    /// <summary>--public-grabs: in grab-slots-parking and grab-anchored, every grab without a grabber, every target
+    /// update, retuning and release goes through the public grab API (Ragdoll.Grab, SetGripTarget, SetGripTuning,
+    /// Release) instead of the internal calls; the grabs with a grabber (whose collision is parked) stay internal. The
+    /// public API forwards to the internal calls, so the output must be the same golden file.</summary>
+    public static bool PublicGrabs;
+
+    /// <summary>A grab without a grabber: <paramref name="internalCall"/>, or the public grab with the same arguments
+    /// (firm when <see cref="Ragdoll.GrabRigid"/> is set, as the internal call reads it).</summary>
+    private static int? GrabNoGrabber(Rig rig, string bone, Vector3 target, GrabOptions options, Func<int?> internalCall)
+    {
+        if (!PublicGrabs) return internalCall();
+        return rig.Ragdoll.Grab(bone, target, out var grip, options with { Firm = rig.Ragdoll.GrabRigid }) == GrabStatus.Ok
+            ? grip.Id : null;
+    }
+
+    private static void GripTarget(Rig rig, int slot, Vector3 target)
+    {
+        if (PublicGrabs) rig.Ragdoll.SetGripTarget(new RagdollGrip(slot), target);
+        else rig.Ragdoll.UpdateGrabTarget(slot, target);
+    }
+
+    private static void GripTuning(Rig rig, int slot, float maxForce, float maxSpeed, float stiffness)
+    {
+        if (PublicGrabs) rig.Ragdoll.SetGripTuning(new RagdollGrip(slot), maxForce, maxSpeed, stiffness);
+        else rig.Ragdoll.SetGrabTuning(slot, maxForce, maxSpeed, stiffness);
+    }
+
+    private static void ReleaseGrip(Rig rig, int slot)
+    {
+        if (PublicGrabs) rig.Ragdoll.Release(new RagdollGrip(slot));
+        else rig.Ragdoll.RemoveGrabConstraint(slot);
+    }
+
     private static float? Flat(float x, float z) => 0f;
     private static float? Slope(float x, float z) => 0.1f * x - 0.07f * z;
     private static float? Steps(float x, float z) => MathF.Floor(x / 0.4f) * 0.08f;
@@ -381,7 +414,8 @@ internal static class Scenarios
                     attacker.RootTransform = attacker.RootTransform with { Position = attackerStart + back * (0.6f * t) };
                     attacker.SetBone(hand, attacker.ModelPosition(hand) with { Y = 0.95f + 0.5f * t });
                 }
-                if (f == 1) rig.Call("CreateGrabConstraint before physics", () => rig.Ragdoll.CreateGrabConstraint("neck", Vector3.Zero));
+                if (f == 1) rig.Call("CreateGrabConstraint before physics", () => GrabNoGrabber(rig, "neck", Vector3.Zero, new GrabOptions(),
+                    () => rig.Ragdoll.CreateGrabConstraint("neck", Vector3.Zero)));
                 if (f == 8)
                 {
                     rig.Call("AddLiveCollider attacker", () => rig.Ragdoll.AddLiveCollider(Rig.Attacker));
@@ -396,12 +430,14 @@ internal static class Scenarios
                     var grip = attacker.World(hand);
                     // The grab without a grabber first: every grab sets the parked grabber (one for all slots), so the
                     // last one wins.
-                    ear = rig.Call("CreateGrabConstraint head_end", () => rig.Ragdoll.CreateGrabConstraint("head_end", grip - Up * 0.1f));
+                    ear = rig.Call("CreateGrabConstraint head_end", () => GrabNoGrabber(rig, "head_end", grip - Up * 0.1f, new GrabOptions(),
+                        () => rig.Ragdoll.CreateGrabConstraint("head_end", grip - Up * 0.1f)));
                     rig.Call("GrabRigid = true", () => { rig.Ragdoll.GrabRigid = true; });
                     neck = rig.Call($"CreateGrabConstraint neck {P(grip)}", () => rig.Ragdoll.CreateGrabConstraint("neck", grip, Rig.Attacker, 1500f, 8f, 90f));
                     rig.Call("GrabRigid = false", () => { rig.Ragdoll.GrabRigid = false; });
                     pelvis = rig.Call("CreateGrabConstraint pelvis", () => rig.Ragdoll.CreateGrabConstraint("pelvis", grip + Up * 0.2f, Rig.Attacker));
-                    rig.Call("CreateGrabConstraint missing", () => rig.Ragdoll.CreateGrabConstraint("missing_bone", grip));
+                    rig.Call("CreateGrabConstraint missing", () => GrabNoGrabber(rig, "missing_bone", grip, new GrabOptions(),
+                        () => rig.Ragdoll.CreateGrabConstraint("missing_bone", grip)));
                     rig.Call("TryResolveGrabAttachment hand_end_l", () =>
                     {
                         var ok = rig.Ragdoll.TryResolveGrabAttachment("hand_end_l", out var body, out var offset);
@@ -417,29 +453,29 @@ internal static class Scenarios
                 {
                     var grip = attacker.World(hand);
                     foreach (var (name, slot, offset) in slots)
-                        if (slot() is { } id) rig.Ragdoll.UpdateGrabTarget(id, grip + offset);
+                        if (slot() is { } id) GripTarget(rig, id, grip + offset);
                 }
                 if (f == 50)
                 {
-                    rig.Call("SetGrabTuning pelvis", () => rig.Ragdoll.SetGrabTuning(pelvis!.Value, 4000f, 5f, 40f));
-                    rig.Call("SetGrabTuning neck (non-finite)", () => rig.Ragdoll.SetGrabTuning(neck!.Value, float.NaN, float.PositiveInfinity, 500f));
-                    rig.Call("SetGrabTuning unknown", () => rig.Ragdoll.SetGrabTuning(999, 1f, 1f, 1f));
-                    rig.Call("UpdateGrabTarget unknown", () => rig.Ragdoll.UpdateGrabTarget(999, Vector3.Zero));
+                    rig.Call("SetGrabTuning pelvis", () => GripTuning(rig, pelvis!.Value, 4000f, 5f, 40f));
+                    rig.Call("SetGrabTuning neck (non-finite)", () => GripTuning(rig, neck!.Value, float.NaN, float.PositiveInfinity, 500f));
+                    rig.Call("SetGrabTuning unknown", () => GripTuning(rig, 999, 1f, 1f, 1f));
+                    rig.Call("UpdateGrabTarget unknown", () => GripTarget(rig, 999, Vector3.Zero));
                 }
                 if (f == 90)
                 {
-                    rig.Call("RemoveGrabConstraint pelvis", () => rig.Ragdoll.RemoveGrabConstraint(pelvis!.Value));
-                    rig.Call("RemoveGrabConstraint pelvis again", () => rig.Ragdoll.RemoveGrabConstraint(pelvis!.Value));
+                    rig.Call("RemoveGrabConstraint pelvis", () => ReleaseGrip(rig, pelvis!.Value));
+                    rig.Call("RemoveGrabConstraint pelvis again", () => ReleaseGrip(rig, pelvis!.Value));
                     pelvis = null;
                 }
                 if (f == 110)
                 {
-                    rig.Call("RemoveGrabConstraint ear", () => rig.Ragdoll.RemoveGrabConstraint(ear!.Value));
+                    rig.Call("RemoveGrabConstraint ear", () => ReleaseGrip(rig, ear!.Value));
                     ear = null;
                 }
                 if (f == 140)
                 {
-                    rig.Call("RemoveGrabConstraint neck (last)", () => rig.Ragdoll.RemoveGrabConstraint(neck!.Value));
+                    rig.Call("RemoveGrabConstraint neck (last)", () => ReleaseGrip(rig, neck!.Value));
                     neck = null;
                 }
                 if (f == 170) rig.Call("RemoveLiveCollider attacker", () => rig.Ragdoll.RemoveLiveCollider(Rig.Attacker));
@@ -447,12 +483,13 @@ internal static class Scenarios
                 {
                     rig.Call("GrabRigid = true", () => { rig.Ragdoll.GrabRigid = true; });
                     legGrip = rig.Body("leg_c_r") + Up * 0.5f;
-                    leg = rig.Call("CreateGrabConstraint leg_c_r", () => rig.Ragdoll.CreateGrabConstraint("leg_c_r",
-                        legGrip, 0, 800f, 6f, 30f));
+                    leg = rig.Call("CreateGrabConstraint leg_c_r", () => GrabNoGrabber(rig, "leg_c_r", legGrip,
+                        new GrabOptions { MaxForce = 800f, MaxSpeed = 6f, Stiffness = 30f },
+                        () => rig.Ragdoll.CreateGrabConstraint("leg_c_r", legGrip, 0, 800f, 6f, 30f)));
                 }
                 if (f > 180 && f <= 220 && leg is { } l)
-                    rig.Ragdoll.UpdateGrabTarget(l, legGrip + rig.Forward * (0.01f * (f - 180)));
-                if (f == 220) rig.Call("RemoveGrabConstraint leg", () => rig.Ragdoll.RemoveGrabConstraint(leg!.Value));
+                    GripTarget(rig, l, legGrip + rig.Forward * (0.01f * (f - 180)));
+                if (f == 220) rig.Call("RemoveGrabConstraint leg", () => ReleaseGrip(rig, leg!.Value));
             });
         }
         output.Summary = rig.Finals();
@@ -532,16 +569,19 @@ internal static class Scenarios
             rig.RenderFrame(() =>
             {
                 if (f == 1)
-                    rig.Call("CreateGrabConstraintAt before physics", () => rig.Ragdoll.CreateGrabConstraintAt("arm_b_l", Vector3.Zero, Vector3.Zero));
+                    rig.Call("CreateGrabConstraintAt before physics", () => GrabNoGrabber(rig, "arm_b_l", Vector3.Zero,
+                        new GrabOptions { At = Vector3.Zero }, () => rig.Ragdoll.CreateGrabConstraintAt("arm_b_l", Vector3.Zero, Vector3.Zero)));
                 if (f == 8) rig.Call("AddLiveCollider attacker", () => rig.Ragdoll.AddLiveCollider(Rig.Attacker));
                 if (f == 40)
                 {
                     rig.Ragdoll.TryGetBoneCapsule("arm_b_l", out var c);
                     // On the forearm's surface (a radius off its axis), a little toward the hand.
                     var grip = c.Center + Vector3.Transform(new Vector3(c.Radius, 0.05f, 0f), c.Orientation);
-                    rig.Call("CreateGrabConstraintAt arm_b_l NaN", () => rig.Ragdoll.CreateGrabConstraintAt("arm_b_l",
-                        new Vector3(float.NaN, 0f, 0f), grip));
-                    rig.Call("CreateGrabConstraintAt missing", () => rig.Ragdoll.CreateGrabConstraintAt("missing_bone", grip, grip));
+                    rig.Call("CreateGrabConstraintAt arm_b_l NaN", () => GrabNoGrabber(rig, "arm_b_l", grip,
+                        new GrabOptions { At = new Vector3(float.NaN, 0f, 0f) },
+                        () => rig.Ragdoll.CreateGrabConstraintAt("arm_b_l", new Vector3(float.NaN, 0f, 0f), grip)));
+                    rig.Call("CreateGrabConstraintAt missing", () => GrabNoGrabber(rig, "missing_bone", grip, new GrabOptions { At = grip },
+                        () => rig.Ragdoll.CreateGrabConstraintAt("missing_bone", grip, grip)));
                     foreTarget = grip + Up * 0.5f + rig.Forward * 0.3f;
                     fore = rig.Call($"CreateGrabConstraintAt arm_b_l {P(grip)}", () => rig.Ragdoll.CreateGrabConstraintAt("arm_b_l",
                         grip, foreTarget, Rig.Attacker));
@@ -551,11 +591,11 @@ internal static class Scenarios
                 {
                     // Held still for a second, then swept 0.4 m sideways.
                     var sweep = f <= 100 ? 0f : 0.4f * (f - 100) / 40f;
-                    rig.Ragdoll.UpdateGrabTarget(fs, foreTarget + rig.Right * sweep);
+                    GripTarget(rig, fs, foreTarget + rig.Right * sweep);
                 }
                 if (f == 150)
                 {
-                    rig.Call("RemoveGrabConstraint forearm", () => rig.Ragdoll.RemoveGrabConstraint(fore!.Value));
+                    rig.Call("RemoveGrabConstraint forearm", () => ReleaseGrip(rig, fore!.Value));
                     fore = null;
                 }
                 if (f == 170)
@@ -564,16 +604,17 @@ internal static class Scenarios
                     var grip = c.Center + Vector3.Transform(new Vector3(c.Radius, 0.02f, 0.01f), c.Orientation);
                     tipTarget = grip + Up * 0.6f;
                     rig.Call("GrabRigid = true", () => { rig.Ragdoll.GrabRigid = true; });
-                    tip = rig.Call($"CreateGrabConstraintAt hand_end_r {P(grip)}", () => rig.Ragdoll.CreateGrabConstraintAt("hand_end_r",
-                        grip, tipTarget, 0, 1200f, 8f, 60f));
+                    tip = rig.Call($"CreateGrabConstraintAt hand_end_r {P(grip)}", () => GrabNoGrabber(rig, "hand_end_r", tipTarget,
+                        new GrabOptions { At = grip, MaxForce = 1200f, MaxSpeed = 8f, Stiffness = 60f },
+                        () => rig.Ragdoll.CreateGrabConstraintAt("hand_end_r", grip, tipTarget, 0, 1200f, 8f, 60f)));
                     rig.Call("GrabRigid = false", () => { rig.Ragdoll.GrabRigid = false; });
                     tipTrack = Track("hand_end", tip, c.Orientation);
                 }
                 if (f > 170 && f <= 260 && tip is { } ts)
-                    rig.Ragdoll.UpdateGrabTarget(ts, tipTarget + rig.Forward * (0.003f * (f - 170)));
+                    GripTarget(rig, ts, tipTarget + rig.Forward * (0.003f * (f - 170)));
                 if (f == 270)
                 {
-                    rig.Call("RemoveGrabConstraint hand_end", () => rig.Ragdoll.RemoveGrabConstraint(tip!.Value));
+                    rig.Call("RemoveGrabConstraint hand_end", () => ReleaseGrip(rig, tip!.Value));
                     tip = null;
                 }
             });

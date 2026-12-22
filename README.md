@@ -104,6 +104,30 @@ ragdoll.Activate(new RagdollActivation(RagdollTriggerMode.Landed, Delay: 2f));  
 The animation triggers need `IRagdollActor.TryGetAnimationSample`; `FallingFastest` and `Landed` need a profile that
 names the pelvis (see [docs/USAGE.md](docs/USAGE.md#the-skeleton-profile)).
 
+### A humanoid profile
+
+`SkeletonProfile.Auto()` fits any skeleton. For a humanoid, name the bone of each part and the library derives the
+bodies, masses, joints and ranges of motion from the reference pose:
+
+```csharp
+HumanoidLimbs Side(string s) => new()
+{
+    Clavicle = "clavicle" + s, UpperArm = "upperarm" + s, Forearm = "lowerarm" + s, Hand = "hand" + s,
+    Thigh = "thigh" + s, Shin = "calf" + s, Foot = "foot" + s, Toes = "ball" + s,
+};
+var bones = new HumanoidBones
+{
+    Pelvis = "pelvis", Spine = new[] { "spine_01", "spine_02", "spine_03" }, Neck = "neck_01", Head = "head",
+    Left = Side("_l"), Right = Side("_r"),
+};
+var part = new SkeletonPart { BoneNames = boneNames, ParentIndices = parentIndices, ReferencePose = referencePose };
+var result = HumanoidProfile.Create("hero", bones, part, new HumanoidOptions { TotalMass = 80f });
+foreach (var issue in result.Errors.Concat(result.Warnings)) Console.WriteLine(issue);
+var ragdoll = new Ragdoll(host, result.Profile ?? SkeletonProfile.Auto());
+```
+
+A skeleton that does not fit (a bone missing, left and right swapped, centimetres, Z up) gives errors and no profile.
+
 ### Biomechanics, exact ground and water
 
 ```csharp
@@ -114,7 +138,7 @@ var host = new RagdollHost { Skeleton = skeleton, World = world, Actor = myActor
 var ragdoll = new Ragdoll(host, myHumanoidProfile);
 ```
 
-- **Biomechanics** acts on the humanoid rig, so it needs a humanoid `SkeletonProfile`; it also turns on the
+- **Biomechanics** acts on the humanoid rig, so it needs a humanoid profile (above); it also turns on the
   anatomical ranges of motion.
 - **Exact ground** (on by default) lays the `Primary` ragdoll on the world's own ground triangles, where the world
   hands them out:
@@ -132,11 +156,27 @@ var ragdoll = new Ragdoll(host, myHumanoidProfile);
       water: (Vector3 position, float above, float below, out float surfaceY) => MyGame.Water.TryGetSurface(position, out surfaceY));
   ```
 
-Conventions, the skeleton profile and threading: [docs/USAGE.md](docs/USAGE.md).
+### Grabs
+
+Hold a body by a bone, or by a part of a humanoid, and move the grip every frame before `Step`:
+
+```csharp
+var status = ragdoll.Grab(HumanoidSegment.Hand, Side.Left, playerHand.Position, out var grip);   // GrabStatus.Ok: held
+
+// Every frame, before ragdoll.Step(dt).
+ragdoll.SetGripTarget(grip, playerHand.Position);
+
+// Let go.
+ragdoll.Release(grip);
+```
+
+A grab before physics runs returns `NotRunning`.
+
+Conventions, the humanoid profile, grabs and threading: [docs/USAGE.md](docs/USAGE.md).
 
 ## Documentation
 
-[docs/USAGE.md](docs/USAGE.md) (conventions, skeleton profile, threading) ·
+[docs/USAGE.md](docs/USAGE.md) (conventions, skeleton profile, humanoid profile, grabs, threading) ·
 [docs/HUMAN_MODEL.md](docs/HUMAN_MODEL.md) (the body model and its sources) ·
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the library is put together)
 

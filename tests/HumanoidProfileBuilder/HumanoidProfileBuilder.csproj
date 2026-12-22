@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- HumanoidProfile.Create: one example of every issue code and its message; the profile it makes for the collapse
+       golden test's humanoid (the same structure as the hand-written humanoid profiles) checked against that test's
+       hand-written profile and against the hand-tuned humanoid's tables; and the profiles of the standard humanoid's
+       variants (side suffixes or side-first names, three or five spine bones, one or two lower-leg segments). It
+       compiles every library source file to read the profile's internal tables.
+       Run: dotnet run -c Release   (exit code 0 = every check passes) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS0168;CS0169;CS0219;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The library's exact BepuPhysics package. -->
+    <PackageReference Include="BepuPhysics" Version="2.5.0-beta.22" />
+    <Compile Include="../../src/AdvancedRagdoll/**/*.cs" Exclude="../../src/AdvancedRagdoll/bin/**;../../src/AdvancedRagdoll/obj/**" Link="Production/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Fixtures/TestHumanoid.cs" Link="Fixtures/TestHumanoid.cs" />
+    <Compile Include="../Fixtures/StandardSkeleton.cs" Link="Fixtures/StandardSkeleton.cs" />
+    <Compile Include="../CollapseGolden/Humanoid.cs" Link="Fixtures/Humanoid.cs" />
+  </ItemGroup>
+</Project>

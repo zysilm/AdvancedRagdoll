@@ -569,6 +569,7 @@ public unsafe partial class Ragdoll
         public SkeletonBoneRole AnatomicalRole;
         public RagdollColliderShape ColliderShape;
         public Vector3 BoxHalfExtents;
+        public Vector3? SectionAxis;   // see SkeletonBoneDefinition.SectionAxis
         public float LimbThickness;    // see SkeletonBoneDefinition.LimbThickness
         public bool SoftBody;          // use soft springs + AngularServo (for breast/jiggle)
         public float SoftSpringFreq;   // BallSocket frequency (Hz)
@@ -625,7 +626,8 @@ public unsafe partial class Ragdoll
         float Radius,
         float HalfLength);
 
-    // Field by field: the configuration record has the same fields, with the same defaults.
+    // Field by field: the configuration record has the same fields, with the same defaults; the joint, role and shape
+    // become their numbers.
     private static RagdollBoneConfig[] ToBoneConfigs(ImmutableArray<SkeletonBoneDefinition> definitions)
     {
         var result = new RagdollBoneConfig[definitions.Length];
@@ -645,14 +647,15 @@ public unsafe partial class Ragdoll
                 HingeRestAngle = d.HingeRestAngle,
                 HingeRestSpringFreq = d.HingeRestSpringFreq,
                 HingeRestMaxForce = d.HingeRestMaxForce,
-                JointType = d.JointType,
+                JointType = (int)d.Joint,
                 TwistMinAngle = d.TwistMinAngle,
                 TwistMaxAngle = d.TwistMaxAngle,
-                AnatomicalRole = d.AnatomicalRole,
-                ColliderShape = d.ColliderShape,
+                AnatomicalRole = (int)d.AnatomicalRole,
+                ColliderShape = (int)d.Shape,
                 BoxHalfExtentX = d.BoxHalfExtentX,
                 BoxHalfExtentY = d.BoxHalfExtentY,
                 BoxHalfExtentZ = d.BoxHalfExtentZ,
+                SectionAxis = d.SectionAxis,
                 LimbThickness = d.LimbThickness,
                 Description = d.Description,
                 SoftBody = d.SoftBody,
@@ -954,6 +957,7 @@ public unsafe partial class Ragdoll
                 AnatomicalRole = (SkeletonBoneRole)c.AnatomicalRole,
                 ColliderShape = (RagdollColliderShape)c.ColliderShape,
                 BoxHalfExtents = new Vector3(c.BoxHalfExtentX, c.BoxHalfExtentY, c.BoxHalfExtentZ),
+                SectionAxis = c.SectionAxis,
                 LimbThickness = c.LimbThickness,
                 SoftBody = c.SoftBody,
                 SoftSpringFreq = c.SoftSpringFreq,

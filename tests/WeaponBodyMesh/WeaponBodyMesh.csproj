@@ -5,7 +5,7 @@
     <Compile Include="../../src/AdvancedRagdoll/Gear/WeaponReleaseContacts.cs" Link="WeaponReleaseContacts.cs" />
     <Compile Include="../../src/AdvancedRagdoll/Bepu/BodyPose.cs" Link="Production/BodyPose.cs" />
     <!-- The skeleton profile types: the contact helpers take a profile. -->
-    <Compile Include="../../src/AdvancedRagdoll/SkeletonProfiles/*.cs" Link="Production/SkeletonProfiles/%(Filename)%(Extension)" />
+    <Compile Include="../../src/AdvancedRagdoll/SkeletonProfiles/*.cs" Exclude="../../src/AdvancedRagdoll/SkeletonProfiles/HumanoidProfile.cs" Link="Production/SkeletonProfiles/%(Filename)%(Extension)" />
     <Compile Include="../../src/AdvancedRagdoll/Rig/StructuralMeshFitter.cs" Link="Production/StructuralMeshFitter.cs" />
     <Compile Include="../../src/AdvancedRagdoll/Rig/SoftFlattening.cs" Link="Production/SoftFlattening.cs" />
     <Compile Include="../../src/AdvancedRagdoll/MeshVolume/TwoSidedMesh.cs" Link="TwoSidedMesh.cs" />

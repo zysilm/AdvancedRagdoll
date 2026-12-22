@@ -219,10 +219,10 @@ Result Run(string name, Pose pose, Drive drive, float driveOfW, Push push, float
 static SkeletonProfile WithoutClavicleRange(SkeletonProfile source)
 {
     var copy = (SkeletonProfile)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SkeletonProfile));
-    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public))
+    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         if (property.CanWrite)
             property.SetValue(copy, property.GetValue(source));
-    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.RangeOfMotion))!.SetValue(copy, source.RangeOfMotion.Remove("clavicle"));
+    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.RangeOfMotion), BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(copy, source.RangeOfMotion.Remove("clavicle"));
     return copy;
 }
 

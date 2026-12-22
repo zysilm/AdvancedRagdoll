@@ -258,10 +258,10 @@ static BoneQs[] ParentRelative(SyntheticSkeleton skeleton)
 static SkeletonProfile WithLimbThickness(SkeletonProfile source)
 {
     var copy = (SkeletonProfile)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SkeletonProfile));
-    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public))
+    foreach (var property in typeof(SkeletonProfile).GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         if (property.CanWrite)
             property.SetValue(copy, property.GetValue(source));
-    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.BoneDefinitions))!.SetValue(copy, source.BoneDefinitions.Select(b =>
+    typeof(SkeletonProfile).GetProperty(nameof(SkeletonProfile.BoneDefinitions), BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(copy, source.BoneDefinitions.Select(b =>
         b.Name.StartsWith("arm_a_") ? b with { LimbThickness = UpperThickness } :
         b.Name.StartsWith("arm_b_") ? b with { LimbThickness = ForeThickness } : b).ToImmutableArray());
     return copy;

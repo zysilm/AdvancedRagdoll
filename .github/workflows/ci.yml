@@ -20,6 +20,7 @@ jobs:
             10.0.x
       - run: dotnet build src/AdvancedRagdoll/AdvancedRagdoll.csproj -c Release
       - run: dotnet run --project tests/LibrarySample -c Release
+      - run: dotnet run --project tests/PublicGrab -c Release
       - run: dotnet run --project tests/BoneNameLiterals -c Release
       - run: dotnet pack src/AdvancedRagdoll/AdvancedRagdoll.csproj -c Release -o artifacts
 
@@ -34,7 +35,8 @@ jobs:
       matrix:
         project: [BodyHandoff, BoundedMeshContacts, HairPhysics, MeshColliders, MeshDeformation, MeshDispatcher, MeshLod, MeshVolume, SoftTissue, ArmContact,
                   ElbowHinge, RagdollRecording, RagdollTrigger, RetainedGarments, SurfaceQueries, WeaponBodyMesh, WeaponRelease,
-                  WorldPhysics, PassiveLegMoments, PassiveResistance, ShoulderRhythm, MuscleTone, BioKnee, BioStops, BioGrip, BioShoulder, BioContact, SpinalResistance]
+                  WorldPhysics, PassiveLegMoments, PassiveResistance, ShoulderRhythm, MuscleTone, BioKnee, BioStops, BioGrip, BioShoulder, BioContact, SpinalResistance,
+                  HumanoidProfileBuilder, StandardHumanoid]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -109,3 +111,5 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet run --project tests/ContactGolden -c Release
+      - name: The grab scenarios through the public grab API
+        run: dotnet run --project tests/ContactGolden -c Release -- --public-grabs

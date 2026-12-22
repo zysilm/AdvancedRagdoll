@@ -42,11 +42,13 @@ public unsafe partial class Ragdoll
         {
             var l = skeletonProfile.Landmarks;
             (int, float, string) Probe(string name, float radius) => (ResolveBoneIndex(skel, name), radius, name);
+            // The knee: the short segment below it, or the lower leg on a skeleton without one.
+            string Knee(bool left) => l.Shin.For(left).Length > 0 ? l.Shin.For(left) : l.Calf.For(left);
             terrainProbes = [
                 Probe(l.Head, .105f), Probe(l.Chest, .125f), Probe(l.Pelvis, .105f),
                 Probe(l.Hand.Left, .035f), Probe(l.Hand.Right, .035f),
                 Probe(l.Forearm.Left, .05f), Probe(l.Forearm.Right, .05f),
-                Probe(l.Shin.Left, .06f), Probe(l.Shin.Right, .06f)
+                Probe(Knee(true), .06f), Probe(Knee(false), .06f)
             ];
         }
 

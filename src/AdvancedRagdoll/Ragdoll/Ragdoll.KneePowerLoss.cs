@@ -147,8 +147,8 @@ public unsafe partial class Ragdoll
             var rightFoot = ctx.FindBodyHandle(landmarks.Foot.Right);
             var pelvis = ctx.FindBodyHandle(landmarks.Pelvis);
             var chest = ctx.FindBodyHandle(landmarks.Chest) ?? ctx.FindBodyHandle(landmarks.MidSpine);
-            var leftKnee = ctx.FindBodyHandle(landmarks.Shin.Left);
-            var rightKnee = ctx.FindBodyHandle(landmarks.Shin.Right);
+            var leftKnee = ctx.FindBodyHandle(ctx.KneeBody(true));
+            var rightKnee = ctx.FindBodyHandle(ctx.KneeBody(false));
             var leftThigh = ctx.FindBodyHandle(landmarks.Thigh.Left);
             var rightThigh = ctx.FindBodyHandle(landmarks.Thigh.Right);
 
@@ -209,9 +209,9 @@ public unsafe partial class Ragdoll
 
             kneeLeftKneeStartTarget = Quaternion.Normalize(Quaternion.Inverse(leftKneeBody.Pose.Orientation) * leftThighBody.Pose.Orientation);
             kneeRightKneeStartTarget = Quaternion.Normalize(Quaternion.Inverse(rightKneeBody.Pose.Orientation) * rightThighBody.Pose.Orientation);
-            TryBuildLegAnatomyFrame(landmarks.Thigh.Left, landmarks.Shin.Left, landmarks.Foot.Left, landmarks.Toes.Left,
+            TryBuildLegAnatomyFrame(landmarks.Thigh.Left, ctx.KneeBody(true), landmarks.Foot.Left, landmarks.Toes.Left,
                 leftKneeBody.Pose.Orientation, out var leftHingeAxis, out var leftHingeForward);
-            TryBuildLegAnatomyFrame(landmarks.Thigh.Right, landmarks.Shin.Right, landmarks.Foot.Right, landmarks.Toes.Right,
+            TryBuildLegAnatomyFrame(landmarks.Thigh.Right, ctx.KneeBody(false), landmarks.Foot.Right, landmarks.Toes.Right,
                 rightKneeBody.Pose.Orientation, out var rightHingeAxis, out var rightHingeForward);
 
             var kneeSettings = EffectiveKneePowerLossSettings();
@@ -223,8 +223,8 @@ public unsafe partial class Ragdoll
 
             ctx.Log.Info($"Ragdoll: knee power-loss axes L axis=({leftHingeAxis.X:F2},{leftHingeAxis.Y:F2},{leftHingeAxis.Z:F2}) fwd=({leftHingeForward.X:F2},{leftHingeForward.Y:F2},{leftHingeForward.Z:F2}); " +
                      $"R axis=({rightHingeAxis.X:F2},{rightHingeAxis.Y:F2},{rightHingeAxis.Z:F2}) fwd=({rightHingeForward.X:F2},{rightHingeForward.Y:F2},{rightHingeForward.Z:F2})");
-            LogLegAnatomyDiagnostics("L", landmarks.Thigh.Left, landmarks.Shin.Left, landmarks.Foot.Left, landmarks.Toes.Left, leftHingeAxis, leftHingeForward);
-            LogLegAnatomyDiagnostics("R", landmarks.Thigh.Right, landmarks.Shin.Right, landmarks.Foot.Right, landmarks.Toes.Right, rightHingeAxis, rightHingeForward);
+            LogLegAnatomyDiagnostics("L", landmarks.Thigh.Left, ctx.KneeBody(true), landmarks.Foot.Left, landmarks.Toes.Left, leftHingeAxis, leftHingeForward);
+            LogLegAnatomyDiagnostics("R", landmarks.Thigh.Right, ctx.KneeBody(false), landmarks.Foot.Right, landmarks.Toes.Right, rightHingeAxis, rightHingeForward);
 
             ctx.WakeBodies();
 
@@ -290,7 +290,7 @@ public unsafe partial class Ragdoll
             var pelvisBody = simulation.Bodies.GetBodyReference(pelvis.Value);
             var pelvisDrop = MathF.Max(0f, kneePelvisStart.Y - pelvisBody.Pose.Position.Y);
             var kneeSettings = EffectiveKneePowerLossSettings();
-            var kneeNearGround = BoneHeight(landmarks.Shin.Left) < groundY + 0.18f || BoneHeight(landmarks.Shin.Right) < groundY + 0.18f;
+            var kneeNearGround = BoneHeight(ctx.KneeBody(true)) < groundY + 0.18f || BoneHeight(ctx.KneeBody(false)) < groundY + 0.18f;
             var minKneeAngle = MeasureCurrentKneePowerLossMinAngle();
             var forwardOffset = MeasureCurrentKneePowerLossForwardOffset();
 
@@ -386,8 +386,8 @@ public unsafe partial class Ragdoll
         {
             var simulation = ctx.Simulation;
             if (simulation == null || gain <= 0f) return;
-            var leftKnee = ctx.FindBodyHandle(ctx.Profile.Landmarks.Shin.Left);
-            var rightKnee = ctx.FindBodyHandle(ctx.Profile.Landmarks.Shin.Right);
+            var leftKnee = ctx.FindBodyHandle(ctx.KneeBody(true));
+            var rightKnee = ctx.FindBodyHandle(ctx.KneeBody(false));
             if (!leftKnee.HasValue || !rightKnee.HasValue) return;
 
             var lateral = FlatNormalize(kneeRight, Vector3.UnitX);
@@ -431,8 +431,8 @@ public unsafe partial class Ragdoll
         private float MeasureCurrentKneePowerLossMinAngle()
         {
             var landmarks = ctx.Profile.Landmarks;
-            var left = MeasureLegBendAngle(ctx, landmarks.Thigh.Left, landmarks.Shin.Left, landmarks.Foot.Left, out _);
-            var right = MeasureLegBendAngle(ctx, landmarks.Thigh.Right, landmarks.Shin.Right, landmarks.Foot.Right, out _);
+            var left = MeasureLegBendAngle(ctx, landmarks.Thigh.Left, ctx.KneeBody(true), landmarks.Foot.Left, out _);
+            var right = MeasureLegBendAngle(ctx, landmarks.Thigh.Right, ctx.KneeBody(false), landmarks.Foot.Right, out _);
             if (left < 0f && right < 0f) return 0f;
             if (left < 0f) return right;
             if (right < 0f) return left;

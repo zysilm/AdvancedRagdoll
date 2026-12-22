@@ -10,7 +10,7 @@ All of it acts in joint space, as constraints between a joint's two bodies, or a
 moments act inside the solver: each step a curve is linearised where the joint is (`PassiveTissue.Linearise`) and
 applied as a spring with the curve's local stiffness, damped by the tissue's viscosity, so it shares the solve with
 gravity, the contacts and the joints. (The one exception is the viscosity of the shank's axial rotation, an implicit
-impulse; see [the knee](#legs-hip-knee-ankle).) Nothing pushes against the world and nothing assigns a pose.
+impulse; see [the knee](#the-knee).) Nothing pushes against the world and nothing assigns a pose.
 
 The ranges of motion and the segment masses are the skeleton profile's (the host's data). Where the profile has no
 range, the library uses the defaults named below.
@@ -144,8 +144,10 @@ springs in series, so under one moment every joint is at the same fraction of it
 region (pelvis to chest, chest to head) starts at the region's end of range: the end stop of the rib cage and the
 ligaments. In the solver each direction is a one-sided soft limit, linearised every step where the joint is.
 
-**How the range is shared.** Every motion segment goes to the nearest of the five joints, by height along the
-reference pose:
+**How the range is shared.** Every motion segment goes to the nearest of the five joints, by a fixed table: from the
+pelvis to the skull base, the lower, mid and upper spine joints are taken to sit at 27 %, 50 % and 76 % of the span
+(the hand-tuned humanoid's bone heights; a real spine has T12–L1 at 31 % and C7–T1 at 79 %), whatever the
+skeleton's own heights. A spine with fewer simulated bones hands a missing joint's range to the next one up.
 
 | Joint | Segments |
 | --- | --- |
@@ -203,7 +205,7 @@ measurement.** There is no stepping.
 
 ## Grips
 
-Source: `Rig/GripMechanics.cs`, `Ragdoll/Ragdoll.BioGrab.cs`.
+Source: `Rig/GripMechanics.cs`, `Ragdoll/Ragdoll.BioGrab.cs`. How to grab: [USAGE.md, Grabs](USAGE.md#grabs).
 
 | What | Model | Numbers and where they come from |
 | --- | --- | --- |

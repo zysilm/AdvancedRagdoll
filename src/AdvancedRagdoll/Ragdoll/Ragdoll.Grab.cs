@@ -32,6 +32,9 @@ public unsafe partial class Ragdoll
         // Where the caught BONE sits on the body that carries it. Zero when the bone has a body of
         // its own; non-zero when it is an ear, a tail, a finger — see TryResolveGrabAttachment.
         public Vector3 LocalOffset;
+        // LocalOffset as the grab made it; read only by the public grip query (how far the grip has slid), never by the
+        // physics.
+        public Vector3 InitialLocalOffset;
         public Vector3 TargetPosition;   // the grabber's grip, live
         public Vector3 CapturePosition;  // where the caught bone lay at the moment it was caught
         public float MaxSpeed;
@@ -39,7 +42,7 @@ public unsafe partial class Ragdoll
     }
 
     // The grab slots (Ragdoll.Grab.cs).
-    private readonly Grab grab;
+    private readonly Grips grab;
 
     private Dictionary<int, GrabSlot> grabSlots => grab.Slots;
     private int nextGrabSlotId => grab.NextSlotId;
@@ -284,7 +287,7 @@ public unsafe partial class Ragdoll
     /// then follows the grip, and the grabber whose collision is parked meanwhile. A component
     /// (docs/ARCHITECTURE.md §8).
     /// </summary>
-    private sealed partial class Grab
+    private sealed partial class Grips
     {
         /// <summary>
         /// Headroom over the rig's own weight that a spring grab is given.
@@ -316,7 +319,7 @@ public unsafe partial class Ragdoll
         private readonly Dictionary<int, GrabSlot> grabSlots = new();
         private readonly List<Vector3> gripTargets = new();
 
-        internal Grab(SimulationContext ctx) { this.ctx = ctx; }
+        internal Grips(SimulationContext ctx) { this.ctx = ctx; }
 
         internal Dictionary<int, GrabSlot> Slots => grabSlots;
         internal int NextSlotId = 1;
@@ -338,7 +341,7 @@ public unsafe partial class Ragdoll
         internal int Create(string boneName, BodyHandle targetBody, Vector3 localOffset, Vector3 initialTarget,
             nint grabbingNpcAddress, float maxForce, float maxSpeed, float springFreq, bool rigid)
         {
-            var slot = new GrabSlot { BodyHandle = targetBody, LocalOffset = localOffset };
+            var slot = new GrabSlot { BodyHandle = targetBody, LocalOffset = localOffset, InitialLocalOffset = localOffset };
             var ragdollBones = ctx.Bodies;
 
             // Wake every body AND keep it awake for the duration of the grab. SleepThreshold=-1
@@ -527,6 +530,45 @@ public unsafe partial class Ragdoll
             ctx.BeginBiomechanicalSettle();
 
             ctx.Log.Info("Ragdoll: Grab constraint removed");
+        }
+
+        /// <summary>True while the slot holds.</summary>
+        internal bool Holds(int slotId) => grabSlots.ContainsKey(slotId);
+
+        /// <summary>The slot ids that hold, lowest first.</summary>
+        internal int[] HeldIds()
+        {
+            var ids = new int[grabSlots.Count];
+            grabSlots.Keys.CopyTo(ids, 0);
+            Array.Sort(ids);
+            return ids;
+        }
+
+        /// <summary>What a holding slot does now (<see cref="Ragdoll.TryGetGrip"/>). Reads the simulation and changes
+        /// nothing: <paramref name="held"/> is the held point of the body (world), <paramref name="target"/> the last
+        /// target set, <paramref name="straining"/> whether the servo applied at least
+        /// <see cref="GripMechanics.SaturatedFraction"/> of its force cap in the last substep, <paramref name="slid"/> how far
+        /// (metres) the held point has moved on its body since the grab.</summary>
+        internal bool TryGetInfo(int slotId, out Vector3 held, out Vector3 target, out bool straining, out float slid)
+        {
+            held = target = default;
+            straining = false;
+            slid = 0f;
+            var simulation = ctx.Simulation;
+            if (simulation == null || !grabSlots.TryGetValue(slotId, out var slot)) return false;
+            held = GrabGripPoint(simulation.Bodies.GetBodyReference(slot.BodyHandle), slot.LocalOffset);
+            target = slot.TargetPosition;
+            slid = Vector3.Distance(slot.LocalOffset, slot.InitialLocalOffset);
+            if (slot.ServoActive)
+            {
+                // The cap the servo was last submitted with (shaped under Biomechanics) against the force it applied.
+                simulation.Solver.GetDescription(slot.ConstraintHandle, out OneBodyLinearServo servo);
+                var cap = servo.ServoSettings.MaximumForce;
+                var substep = FixedTimestep / Math.Max(1, simulation.Solver.SubstepCount);
+                var applied = simulation.Solver.GetAccumulatedImpulseMagnitude(slot.ConstraintHandle) / substep;
+                straining = cap > 0f && applied >= GripMechanics.SaturatedFraction * cap;
+            }
+            return true;
         }
 
         // a6-12
