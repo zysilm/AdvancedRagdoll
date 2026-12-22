@@ -1,11 +1,11 @@
-<p align="center"><img src="docs/images/logo.svg" width="128" alt="AdvancedRagdoll logo"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/zysilm/AdvancedRagdoll/main/docs/images/logo.svg" width="128" alt="AdvancedRagdoll logo"></p>
 
 # AdvancedRagdoll
 
 [![NuGet](https://img.shields.io/nuget/vpre/AdvancedRagdoll?label=NuGet)](https://www.nuget.org/packages/AdvancedRagdoll)
 [![NuGet downloads](https://img.shields.io/nuget/dt/AdvancedRagdoll?label=downloads)](https://www.nuget.org/packages/AdvancedRagdoll)
 [![CI](https://github.com/zysilm/AdvancedRagdoll/actions/workflows/ci.yml/badge.svg)](https://github.com/zysilm/AdvancedRagdoll/actions/workflows/ci.yml)
-[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
+[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](https://github.com/zysilm/AdvancedRagdoll/blob/main/LICENSE)
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/8.0)
 
 Ragdoll physics for .NET games, built on [BepuPhysics 2](https://github.com/bepu/bepuphysics2).
@@ -17,19 +17,19 @@ Ragdoll physics for .NET games, built on [BepuPhysics 2](https://github.com/bepu
 - **Seamless takeover** from the death animation, keeping its motion
 - **Any skeleton**: a humanoid profile, or a rig generated automatically
 
-<p align="center"><img src="docs/images/fall-standing.svg" width="720" alt="Two stick figures collapse from the same standing pose; left in Normal mode, right in Biomechanics mode, both this library"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/zysilm/AdvancedRagdoll/main/docs/images/fall-standing.svg" width="720" alt="Two stick figures collapse from the same standing pose; left in Normal mode, right in Biomechanics mode, both this library"></p>
 
 <sub>The same fall simulated twice from the same standing pose, both by this library: Normal mode (left) and Biomechanics mode (right).</sub>
 
-<p align="center"><img src="docs/images/fall-kneeling.svg" width="720" alt="Two stick figures that knelt in their death animation fall forward; left in Normal mode, right in Biomechanics mode, both this library"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/zysilm/AdvancedRagdoll/main/docs/images/fall-kneeling.svg" width="720" alt="Two stick figures that knelt in their death animation fall forward; left in Normal mode, right in Biomechanics mode, both this library"></p>
 
 <sub>A death animation that drops to the knees, then physics from the kneeling pose: Normal mode (left) and Biomechanics mode (right).</sub>
 
-<p align="center"><img src="docs/images/hang-drop.svg" width="720" alt="Two stick figures hung by both wrists from the same points, then dropped; left in Normal mode, right in Biomechanics mode, both this library"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/zysilm/AdvancedRagdoll/main/docs/images/hang-drop.svg" width="720" alt="Two stick figures hung by both wrists from the same points, then dropped; left in Normal mode, right in Biomechanics mode, both this library"></p>
 
 <sub>The same body hung by both wrists from the same two points, then let go: Normal mode (left) and Biomechanics mode (right).</sub>
 
-About the clips: [docs/HUMAN_MODEL.md](docs/HUMAN_MODEL.md#about-the-clips).
+About the clips: [docs/HUMAN_MODEL.md](https://github.com/zysilm/AdvancedRagdoll/blob/main/docs/HUMAN_MODEL.md#about-the-clips).
 
 ## Install
 
@@ -102,7 +102,7 @@ ragdoll.Activate(new RagdollActivation(RagdollTriggerMode.Landed, Delay: 2f));  
 ```
 
 The animation triggers need `IRagdollActor.TryGetAnimationSample`; `FallingFastest` and `Landed` need a profile that
-names the pelvis (see [docs/USAGE.md](docs/USAGE.md#the-skeleton-profile)).
+names the pelvis (see [docs/USAGE.md](https://github.com/zysilm/AdvancedRagdoll/blob/main/docs/USAGE.md#the-skeleton-profile)).
 
 ### A humanoid profile
 
@@ -172,14 +172,14 @@ ragdoll.Release(grip);
 
 A grab before physics runs returns `NotRunning`.
 
-Conventions, the humanoid profile, grabs and threading: [docs/USAGE.md](docs/USAGE.md).
+Conventions, the humanoid profile, grabs and threading: [docs/USAGE.md](https://github.com/zysilm/AdvancedRagdoll/blob/main/docs/USAGE.md).
 
 ## Documentation
 
-[docs/USAGE.md](docs/USAGE.md) (conventions, skeleton profile, humanoid profile, grabs, threading) ·
-[docs/HUMAN_MODEL.md](docs/HUMAN_MODEL.md) (the body model and its sources) ·
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the library is put together)
+[docs/USAGE.md](https://github.com/zysilm/AdvancedRagdoll/blob/main/docs/USAGE.md) (conventions, skeleton profile, humanoid profile, grabs, threading) ·
+[docs/HUMAN_MODEL.md](https://github.com/zysilm/AdvancedRagdoll/blob/main/docs/HUMAN_MODEL.md) (the body model and its sources) ·
+[docs/ARCHITECTURE.md](https://github.com/zysilm/AdvancedRagdoll/blob/main/docs/ARCHITECTURE.md) (how the library is put together)
 
 ## License
 
-[Mozilla Public License 2.0](LICENSE).
+[Mozilla Public License 2.0](https://github.com/zysilm/AdvancedRagdoll/blob/main/LICENSE).
