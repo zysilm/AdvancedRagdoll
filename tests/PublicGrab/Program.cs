@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The public grabs on a ragdoll made through the public constructor, with Biomechanics off and on: refusals and their
-// reasons, a wrist lifted and followed, a grip by a part of the body, a grip at a point, a blocked grip that strains
+// The public grabs on a ragdoll made through the public API only (the standard humanoid of tests/Fixtures, in its
+// A-pose, its profile from HumanoidProfile.Create), with Biomechanics off and on: refusals and their reasons, a wrist lifted and followed, a grip by a part of the body, a grip at a point, a blocked grip that strains
 // (and, under Biomechanics, slides), retuning, release, release of everything, handles after a new activation, and
 // two runs that write the same poses. Exit code 0 when every check passes.
 
@@ -45,7 +45,9 @@ static class Scene
     public static ulong Run(bool biomechanics, Action<bool, string>? check)
     {
         void Check(bool ok, string what) => check?.Invoke(ok, what);
-        var (skeleton, names) = StandingHumanoid();
+        var standard = StandardSkeleton.Make(new StandardVariant(APose: true));
+        var names = standard.Names;
+        var skeleton = new ArraySkeleton(names, standard.Parents, standard.Reference);
         var actor = new Actor();
         var host = new RagdollHost
         {
@@ -54,7 +56,7 @@ static class Scene
             Actor = actor,
             Settings = new FixedRagdollSettings(new RagdollSettings { Biomechanics = biomechanics }, new RagdollLiveSettings()),
         };
-        using var ragdoll = new Ragdoll(host, GoldenHumanoid.Profile);
+        using var ragdoll = new Ragdoll(host, HumanoidProfile.Create("standard", standard.Bones, standard.Part).Profile!);
         var hash = 14695981039346656037UL;
         void Step(int frames = 1)
         {
@@ -107,8 +109,8 @@ static class Scene
         Check(ragdoll.IsHeld(wrist), "retuned grip still held");
 
         // The left forearm at a point beside it: the held point starts exactly there.
-        var at = Bone("arm_b_l") + new Vector3(0.03f, -0.05f, 0.02f);
-        status = ragdoll.Grab("arm_b_l", at, out var forearm, new GrabOptions { At = at, Firm = true });
+        var at = Bone("lowerarm_l") + new Vector3(0.03f, -0.05f, 0.02f);
+        status = ragdoll.Grab("lowerarm_l", at, out var forearm, new GrabOptions { At = at, Firm = true });
         ragdoll.TryGetGrip(forearm, out var start);
         Check(status == GrabStatus.Ok && Vector3.Distance(start.HeldPoint, at) < 1e-4f,
             $"grip at a point: held point {Vector3.Distance(start.HeldPoint, at) * 1000f:F3} mm from it");
@@ -122,7 +124,7 @@ static class Scene
         ragdoll.SetGripTarget(forearm, at);
         ragdoll.SetGripTuning(forearm, 1f, 1f, 1f);
         Check(!ragdoll.TryGetGrip(forearm, out _), "a released grip: no info; release, target and tuning do nothing");
-        ragdoll.Grab(HumanoidSegment.Shin, Side.Left, Bone("leg_c_l") + new Vector3(0f, 0.3f, 0f), out var shin);
+        ragdoll.Grab(HumanoidSegment.Shin, Side.Left, Bone("calf_l") + new Vector3(0f, 0.3f, 0f), out var shin);
         Step(30);
         ragdoll.ReleaseAll();
         Check(!ragdoll.IsHeld(wrist) && !ragdoll.IsHeld(shin), "release everything");
@@ -139,19 +141,28 @@ static class Scene
         else Check(moved < 0.01f, $"the body settles: largest motion in the last second {moved * 1000f:F1} mm");
 
         // Blocked: the right forearm pulled 1 m into the ground strains; under Biomechanics it slides along its bone.
-        var arm = Bone("arm_b_r");
-        status = ragdoll.Grab("arm_b_r", arm - new Vector3(0f, 1f, 0f), out var blocked);
+        var arm = Bone("lowerarm_r");
+        status = ragdoll.Grab("lowerarm_r", arm - new Vector3(0f, 1f, 0f), out var blocked);
         var straining = 0;
+        var widest = 0f;
         for (var i = 0; i < 90; i++)
         {
             Step();
-            if (ragdoll.TryGetGrip(blocked, out var b) && b.Straining) straining++;
+            if (!ragdoll.TryGetGrip(blocked, out var b)) continue;
+            if (b.Straining) straining++;
+            widest = MathF.Max(widest, b.Gap);
         }
         ragdoll.TryGetGrip(blocked, out var end);
         Check(status == GrabStatus.Ok && straining > 30, $"a grip pulling into the ground strains ({straining} of 90 steps)");
         Check(biomechanics ? end.Slid > 0f : end.Slid == 0f,
             biomechanics ? $"a straining grip slides along its bone ({end.Slid * 100f:F2} cm)" : $"no slide without Biomechanics ({end.Slid * 100f:F2} cm)");
-        Check(!end.Straining || end.Gap > 0.1f, $"a straining grip lags behind its target ({end.Gap:F2} m)");
+        // The target stays out of reach: the grip reports that it strains and that the body lags far behind.
+        Check(end.Straining && widest > 0.3f,
+            $"an unreachable target: the grip still strains at the end ({end.Straining}); the gap reached {widest:F2} m (at the end {end.Gap:F2} m)");
+        // A grip pulls with up to its force cap even into the ground, so the forearm ends below the flat ground; how far
+        // is printed, not asserted (the ground pushes back from either side).
+        if (check != null)
+            Console.WriteLine($"  note the forearm's held point ends {MathF.Max(0f, -end.HeldPoint.Y) * 100f:F1} cm below the flat ground");
 
         // A new activation drops every grip; the old handle stays dead and its id is not given out again.
         ragdoll.Deactivate();
@@ -167,21 +178,6 @@ static class Scene
         Step(20);
         return hash;
     }
-
-    /// <summary>The collapse golden test's humanoid, standing (narrow stance, straight knees), as a parent-local
-    /// reference pose; the start pose is the reference pose.</summary>
-    private static (ArraySkeleton Skeleton, string[] Names) StandingHumanoid()
-    {
-        var s = GoldenHumanoid.Skeleton(1, Stance.NarrowStraight);
-        var local = new BoneTransform[s.Names.Length];
-        for (var i = 0; i < local.Length; i++)
-        {
-            var parent = s.Parents[i];
-            var offset = parent >= 0 ? s.Positions[i] - s.Positions[parent] : s.Positions[i];
-            local[i] = new BoneTransform(offset, Quaternion.Identity, Vector3.One);
-        }
-        return (new ArraySkeleton(s.Names, s.Parents, local), s.Names);
-    }
 }
 
 sealed class Actor : IRagdollActor
@@ -194,17 +190,4 @@ sealed class Actor : IRagdollActor
     public void OnPhysicsStarted() { }
     public void OnPhysicsFrame(Vector3 rootBodyPosition) { }
     public void OnDeactivated() { }
-}
-
-namespace AdvancedRagdoll.Tests
-{
-    /// <summary>What tests/CollapseGolden/Humanoid.cs builds its standing skeleton into: names, parents and model-space
-    /// positions (that test's own skeleton type drives the internal host interfaces, which this test does not see).</summary>
-    internal sealed class SyntheticSkeleton(nint actor, string[] names, short[] parents, Vector3[] positions)
-    {
-        public readonly nint Actor = actor;
-        public readonly string[] Names = names;
-        public readonly short[] Parents = parents;
-        public readonly Vector3[] Positions = positions;
-    }
 }

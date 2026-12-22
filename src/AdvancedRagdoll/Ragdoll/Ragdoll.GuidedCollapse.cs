@@ -666,7 +666,8 @@ public unsafe partial class Ragdoll
                 var handle = ctx.FindBodyHandle(bone);
                 if (!handle.HasValue) continue;
 
-                if (bone.EndsWith(ctx.Profile.SideSuffixes[0], StringComparison.Ordinal)) // the left side
+                var side = ctx.Profile.SideOf(bone);
+                if (side == true) // the left side
                 {
                     if (!directedLeftFootConstraint.HasValue)
                     {
@@ -675,7 +676,7 @@ public unsafe partial class Ragdoll
                             DirectedLinearServo(directedLeftFootTarget, 0f, controller.Frequency > 0 ? controller.Frequency : 90f));
                     }
                 }
-                else if (bone.EndsWith(ctx.Profile.SideSuffixes[1], StringComparison.Ordinal)) // the right side
+                else if (side == false) // the right side
                 {
                     if (!directedRightFootConstraint.HasValue)
                     {

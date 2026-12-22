@@ -109,6 +109,23 @@ public sealed class SkeletonProfile
         return name;
     }
 
+    /// <summary>The side of a sided bone: true for the left, false for the right, null when it has none. By the side
+    /// suffixes; a profile without them looks the bone up among its sided landmarks.</summary>
+    internal bool? SideOf(string boneName)
+    {
+        if (SideSuffixes.Length >= 2)
+            return boneName.EndsWith(SideSuffixes[0], StringComparison.Ordinal) ? true
+                : boneName.EndsWith(SideSuffixes[1], StringComparison.Ordinal) ? false
+                : null;
+        var l = Landmarks;
+        foreach (var sided in new[] { l.Clavicle, l.UpperArm, l.Forearm, l.Hand, l.Thigh, l.Shin, l.Calf, l.Foot, l.Toes })
+        {
+            if (sided.Left.Length > 0 && sided.Left == boneName) return true;
+            if (sided.Right.Length > 0 && sided.Right == boneName) return false;
+        }
+        return null;
+    }
+
     internal bool TryGetRangeOfMotion(string boneName, out JointRom rom)
         => RangeOfMotion.TryGetValue(StripSide(boneName), out rom);
 

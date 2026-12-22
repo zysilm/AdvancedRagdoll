@@ -3,7 +3,7 @@
   <ItemGroup>
     <Compile Include="../../src/AdvancedRagdoll/World/WaterBuoyancy.cs" Link="Production/WaterBuoyancy.cs" />
     <!-- The skeleton profile types, and the test humanoid the helpers ask for bone names. -->
-    <Compile Include="../../src/AdvancedRagdoll/SkeletonProfiles/*.cs" Link="Production/SkeletonProfiles/%(Filename)%(Extension)" />
+    <Compile Include="../../src/AdvancedRagdoll/SkeletonProfiles/*.cs" Exclude="../../src/AdvancedRagdoll/SkeletonProfiles/HumanoidProfile.cs" Link="Production/SkeletonProfiles/%(Filename)%(Extension)" />
     <Compile Include="../Fixtures/TestHumanoid.cs" Link="Fixtures/TestHumanoid.cs" />
     <Compile Include="../../src/AdvancedRagdoll/Rig/StructuralMeshFitter.cs" Link="Production/StructuralMeshFitter.cs" />
     <Compile Include="../../src/AdvancedRagdoll/Rig/SoftFlattening.cs" Link="Production/SoftFlattening.cs" />
